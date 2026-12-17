@@ -435,7 +435,7 @@ const drawBubble = (x, L, b) => {
 const bubbleSheet = () => textSheet(null, { style: 'bubble', color: '#2b2a33', sub: '#ffffff', tail: 'bl', text: '', size: Math.round(Math.min(P.w, P.h) * 0.06), y: P.h * 0.3 });
 
 /* ---------- 8. イラスト風 ---------- */
-const ARTS = [['anime', 'アニメ風'], ['water', '水彩画風'], ['pencil', 'えんぴつ画'], ['line', 'ぬりえ線画'], ['dot', 'ドット絵'], ['pop', 'ポップ'], ['orig', '元にもどす']];
+const ARTS = [['rough', '漫画ラフ'], ['roughb', '水色ラフ'], ['manga', '漫画(トーン)'], ['anime', 'アニメ風'], ['water', '水彩画風'], ['pencil', 'えんぴつ画'], ['line', 'ぬりえ線画'], ['dot', 'ドット絵'], ['pop', 'ポップ'], ['orig', '元にもどす']];
 const lumArr = d => { const n = d.length / 4, o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; return o; };
 const sobel = (l, w, h) => { const o = new Float32Array(w * h); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, gx = l[i - w + 1] + 2 * l[i + 1] + l[i + w + 1] - l[i - w - 1] - 2 * l[i - 1] - l[i + w - 1], gy = l[i + w - 1] + 2 * l[i + w] + l[i + w + 1] - l[i - w - 1] - 2 * l[i - w] - l[i - w + 1]; o[i] = Math.hypot(gx, gy); } return o; };
 const paper = (x, w, h, a) => { const n = noiseLayer(w, h, Math.max(8, w / 3 | 0), 5); x.save(); x.globalAlpha = a; x.globalCompositeOperation = 'multiply'; const t = mk(w, h), tx = t.getContext('2d'); tx.fillStyle = '#ece6da'; tx.fillRect(0, 0, w, h); tx.globalCompositeOperation = 'destination-out'; tx.drawImage(n, 0, 0); x.drawImage(t, 0, 0); x.restore(); };
@@ -470,6 +470,47 @@ const artify = (src, kind) => {
       for (let i = 0; i < w * h; i++) { const v = 255 - clamp((a2[i] - a1[i] - 2.5) * 20, 0, 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; }
     }
     x().putImageData(D, 0, 0); if (kind === 'pencil') paper(x(), w, h, 0.6);
+  } else if (kind === 'rough' || kind === 'roughb' || kind === 'manga') {
+    // 線: 細かい線と大きな輪郭を、DoG(ぼかしの差)で取りだす
+    const g = lumArr(x().getImageData(0, 0, w, h).data), gc = mk(w, h), gx = gc.getContext('2d'), GD = gx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { GD.data[i * 4] = GD.data[i * 4 + 1] = GD.data[i * 4 + 2] = g[i]; GD.data[i * 4 + 3] = 255; } gx.putImageData(GD, 0, 0);
+    const lum = k => lumArr(blurCanvas(gc, k).getContext('2d').getImageData(0, 0, w, h).data);
+    const f1 = lum(0.004), f2 = lum(0.02), c1 = lum(0.01), c2 = lum(0.05), sm = lum(0.03);
+    const ink = kind === 'roughb' ? [74, 127, 214] : kind === 'manga' ? [20, 20, 24] : [58, 58, 66];
+    const lc = mk(w, h), lx = lc.getContext('2d'), LD = lx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const fine = clamp((f2[i] - f1[i] - 2.5) * (kind === 'manga' ? 26 : 26), 0, 255), big = clamp((c2[i] - c1[i] - 2) * 12, 0, 255);
+      LD.data[i * 4] = ink[0]; LD.data[i * 4 + 1] = ink[1]; LD.data[i * 4 + 2] = ink[2]; LD.data[i * 4 + 3] = Math.max(fine, big);
+    }
+    lx.putImageData(LD, 0, 0);
+    c = mk(w, h); const o = x(); o.fillStyle = '#fff'; o.fillRect(0, 0, w, h);
+    if (kind === 'manga') {   // スクリーントーン: 暗さで「白・あみ点・黒」に分ける
+      const D = o.getImageData(0, 0, w, h), d = D.data, sp = Math.max(4, Math.round(Math.max(w, h) / 120)), cs = Math.SQRT1_2;
+      for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+        const i = y * w + xx, t = 1 - sm[i] / 255; let v = 255;
+        if (t > 0.8) v = 20;
+        else if (t > 0.4) { const u = (xx * cs + y * cs) / sp, q = (xx * cs - y * cs) / sp, du = u - Math.round(u), dq = q - Math.round(q), r = Math.sqrt(du * du + dq * dq), rad = t > 0.55 ? 0.36 : 0.22; v = r < rad ? 30 : 255; }
+        d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+      }
+      o.putImageData(D, 0, 0); o.drawImage(lc, 0, 0);
+    } else {
+      // 斜線(かげ): 暗いところに、ななめの線を引く
+      const tone = mk(w, h), tx = tone.getContext('2d'), TD = tx.createImageData(w, h), sp = Math.max(6, Math.round(Math.max(w, h) / 90));
+      for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+        const i = y * w + xx, t = 1 - sm[i] / 255; let a = 0;
+        if (t > 0.62 && (xx + y) % sp < 1.3) a = 170;
+        if (t > 0.8 && (xx - y + 10000) % sp < 1.3) a = 170;
+        TD.data[i * 4] = ink[0]; TD.data[i * 4 + 1] = ink[1]; TD.data[i * 4 + 2] = ink[2]; TD.data[i * 4 + 3] = a;
+      }
+      tx.putImageData(TD, 0, 0);
+      // 線をところどころとぎれさせる
+      const br = noiseLayer(w, h, Math.max(16, w / 14 | 0), 11), bx = lc.getContext('2d'); bx.globalCompositeOperation = 'destination-in'; bx.globalAlpha = 1; bx.drawImage(br, 0, 0); bx.drawImage(br, 0, 0);
+      o.globalAlpha = 0.5; o.drawImage(tone, 0, 0);
+      // 何本も重ねたラフな線: 少しずつずらして3回なぞる
+      let sd = 21; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, j = Math.max(1.5, w / 400);
+      for (let k = 0; k < 3; k++) { o.save(); o.globalAlpha = k ? 0.45 : 0.95; o.translate(w / 2 + (rnd() - 0.5) * j * 2, h / 2 + (rnd() - 0.5) * j * 2); o.rotate((rnd() - 0.5) * 0.006); o.scale(1 + (rnd() - 0.5) * 0.006, 1 + (rnd() - 0.5) * 0.006); o.drawImage(lc, -w / 2, -h / 2); o.restore(); }
+      paper(o, w, h, 0.35);
+    }
   } else if (kind === 'dot') {
     const cell = Math.max(3, Math.round(Math.max(w, h) / 72)), sw = Math.ceil(w / cell), sh = Math.ceil(h / cell), sm = scaled(c, sw, sh), D = sm.getContext('2d').getImageData(0, 0, sw, sh), d = D.data;
     for (let i = 0; i < d.length; i += 4) { d[i] = Math.round(d[i] / 51) * 51; d[i + 1] = Math.round(d[i + 1] / 51) * 51; d[i + 2] = Math.round(d[i + 2] / 51) * 51; }
@@ -480,7 +521,7 @@ const artify = (src, kind) => {
 };
 MORE_SUB.art = L => {
   const rt = RT.get(L.id), base = rt.src; let cur = 'orig';
-  const html = () => `<div class="sh">イラスト風</div><div class="hs">${chips('ar', ARTS, cur)}</div><p class="note">写真を絵のようにします。「ぬりえ線画」は線だけになるので、「描く」でぬり絵が楽しめます。</p><button class="btn" data-a="ok">できた</button>`;
+  const html = () => `<div class="sh">イラスト風</div><div class="hs">${chips('ar', ARTS, cur)}</div><p class="note">写真を絵のようにします。「漫画ラフ」「水色ラフ」は下書きのような線と斜線のかげに、「漫画(トーン)」は黒い線とスクリーントーンになります。「ぬりえ線画」は「描く」でぬり絵が楽しめます。</p><button class="btn" data-a="ok">できた</button>`;
   openSheet(html(), {
     ar: v => { cur = v; busy(true, '絵にしています…'); setTimeout(() => { rt.src = v === 'orig' ? base : artify(base, v); rt.srcSaved = false; touch(L, true); paint(); busy(false); refill(html()); }, 30); },
     ok: () => closeSheet(),
