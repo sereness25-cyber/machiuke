@@ -4,65 +4,68 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="まちうけ">
+<meta name="apple-mobile-web-app-title" content="しゃしん工房">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#fff5f8">
-<title>まちうけ</title>
+<meta name="theme-color" content="#f7f5f2">
+<title>しゃしん工房</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Yomogi&family=Klee+One:wght@600&family=Hachi+Maru+Pop&family=Kaisei+Decol:wght@700&family=Zen+Old+Mincho:wght@700&family=DotGothic16&family=Dela+Gothic+One&family=Mochiy+Pop+One&family=Caveat:wght@700&family=Pacifico&family=Playfair+Display:ital,wght@1,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Yomogi&family=Klee+One:wght@600&family=Mochiy+Pop+One&family=Zen+Old+Mincho:wght@700&family=Dela+Gothic+One&family=Caveat:wght@700&family=Pacifico&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 
-<!-- ホーム: 作った待ち受けの一覧 -->
+<!-- ホーム -->
 <section id="home" class="view on">
   <header class="top">
-    <h1>まちうけ</h1>
-    <button id="hmMenu" class="ib" aria-label="メニュー">・・・</button>
+    <h1>しゃしん工房</h1>
+    <button id="hmMenu" class="ib" aria-label="メニュー">⋯</button>
   </header>
-  <button id="newBtn" class="bigbtn">＋ 新しく作る</button>
+  <div class="starts">
+    <button id="newPhoto" class="bigbtn">＋ 写真から始める</button>
+    <button id="newBlank" class="bigbtn sub">白いキャンバスから</button>
+  </div>
   <div id="grid" class="grid"></div>
-  <p id="empty" class="empty">まだ待ち受けがありません。<br>「新しく作る」から始めましょう。</p>
+  <p id="empty" class="empty">写真を重ねる・切り抜く・きれいに直す。<br>まずは「写真から始める」を押してください。</p>
 </section>
 
-<!-- 編集画面 -->
+<!-- 編集 -->
 <section id="editor" class="view">
   <header class="etop">
     <button id="edBack" class="ib" aria-label="もどる">‹</button>
     <button id="edUndo" class="ib" aria-label="元に戻す">↶</button>
     <button id="edRedo" class="ib" aria-label="やり直し">↷</button>
+    <button id="edFit" class="ib" aria-label="全体を見る">⤢</button>
     <span class="sp"></span>
-    <button id="edGuide" class="pill">ガイド: ロック</button>
+    <button id="edLayers" class="pill">レイヤー</button>
     <button id="edSave" class="pill strong">保存</button>
   </header>
-  <div id="stageWrap">
-    <div id="stage">
-      <canvas id="cv"></canvas>
-      <div id="guide"></div>
-      <div id="sel"><i id="hRs" aria-label="大きさと向き"></i><i id="hDel" aria-label="削除">×</i></div>
-    </div>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="sel"><i id="hRs" aria-label="大きさと向き"></i></div>
+    <div id="cropBox"><i data-c="tl"></i><i data-c="tr"></i><i data-c="bl"></i><i data-c="br"></i></div>
+    <div id="hint"></div>
   </div>
-  <div id="selBar" class="bar"></div>
+  <div id="opts" class="opts"></div>
+  <div id="sub" class="bar"></div>
   <nav id="tools" class="bar tools">
-    <button data-t="bg"><b>🎨</b>背景</button>
-    <button data-t="photo"><b>🖼️</b>写真</button>
-    <button data-t="text"><b>Aa</b>文字</button>
-    <button data-t="stamp"><b>⭐</b>スタンプ</button>
-    <button data-t="cal"><b>📅</b>カレンダー</button>
-    <button data-t="size"><b>📱</b>機種</button>
+    <button data-m="add"><b>＋</b>写真</button>
+    <button data-m="move"><b>✥</b>動かす</button>
+    <button data-m="cut"><b>✂︎</b>切り抜き</button>
+    <button data-m="fix"><b>✦</b>修正</button>
+    <button data-m="text"><b>Aa</b>文字</button>
+    <button data-m="crop"><b>⬚</b>トリミング</button>
   </nav>
 </section>
 
-<!-- シート -->
 <div id="shade"></div>
 <div id="sheet" class="sheet"><div class="grab"></div><div id="sheetIn"></div></div>
 <div id="toast"></div>
-<div id="busy"><div class="spin"></div><p id="busyMsg">つくっています…</p></div>
-<input id="file" type="file" accept="image/*" hidden>
+<div id="busy"><div class="spin"></div><p id="busyMsg">しています…</p></div>
+<input id="file" type="file" accept="image/*" multiple hidden>
 
 <script src="app.js"></script>
 </body>

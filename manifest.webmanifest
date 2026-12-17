@@ -1,12 +1,12 @@
 {
-  "name": "まちうけ",
-  "short_name": "まちうけ",
-  "description": "写真・柄・文字・スタンプ・カレンダーで待ち受けをつくる",
+  "name": "しゃしん工房",
+  "short_name": "しゃしん工房",
+  "description": "写真を重ねる・切り抜く・きれいに直す",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#fff5f8",
-  "theme_color": "#fff5f8",
+  "background_color": "#f7f5f2",
+  "theme_color": "#f7f5f2",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
