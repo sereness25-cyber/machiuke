@@ -359,7 +359,7 @@ new ResizeObserver(() => { if (!P || !$('#editor').classList.contains('on')) ret
 
 /* ---------- モード ---------- */
 const CUT_SUBS = [['pickobj', 'えらんで取り出す'], ['bgclear', '背景を透明に'], ['person', '人だけ残す'], ['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
-const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['hsl', '色ごと'], ['bokeh', '背景ぼかし'], ['remove', '物を消す'], ['sky', '空'], ['art', 'イラスト風'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
+const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['hsl', '色ごと'], ['bokeh', '背景ぼかし'], ['remove', '物を消す'], ['sky', '空'], ['art', 'イラスト風'], ['pixel', 'ドット絵'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
 const BEAUTY_SUBS = [['auto', 'おまかせ盛り'], ['face', '顔を整える'], ['warp', 'ゆがみ'], ['heal', 'ニキビ消し'], ['dodge', '明るく']];
 const DRAW_SUBS = [['brush', 'ペン'], ['eraserD', '消しゴム'], ['ruler', '定規'], ['fill', 'ぬりつぶし'], ['pick', 'スポイト'], ['newDraw', '＋新しい紙'], ['clearD', '全部消す']];
 const DRAWS = ['brush', 'eraserD'];
@@ -387,7 +387,7 @@ const setMode = (m, quiet) => {
   document.querySelectorAll('#tools [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   const sub = $('#sub'), opts = $('#opts'); sub.innerHTML = ''; opts.classList.remove('on');
   if (m === 'move') {
-    sub.innerHTML = [['fx', '左右反転'], ['fy', '上下反転'], ['straight', 'まっすぐ'], ['center', '真ん中'], ['fill', 'いっぱいに'], ['dup', '複製'], ['pixel', 'ドット絵'], ['sealSave', 'シールに保存'], ['del', '削除']].map(([k, n]) => `<button data-s="${k}">${n}</button>`).join('');
+    sub.innerHTML = [['fx', '左右反転'], ['fy', '上下反転'], ['straight', 'まっすぐ'], ['center', '真ん中'], ['fill', 'いっぱいに'], ['dup', '複製'], ['sealSave', 'シールに保存'], ['del', '削除']].map(([k, n]) => `<button data-s="${k}">${n}</button>`).join('');
     if (!quiet) hint(P.layers.length ? '写真をタップして選び、指で動かします' : '「写真」から写真を入れましょう');
   } else if (BMODES.includes(m)) {
     if (m === 'draw') ensureDraw(); else if (!needImg()) return setMode('move', true);
@@ -447,7 +447,6 @@ $('#sub').onclick = ev => {
     else if (k === 'center') { L.x = P.w / 2; L.y = P.h / 2; }
     else if (k === 'fill') { const z = sizeOf(L); L.s = Math.max(P.w / z.w, P.h / z.h); L.r = 0; L.x = P.w / 2; L.y = P.h / 2; }
     else if (k === 'dup') { const c = JSON.parse(JSON.stringify(L)); c.id = uid(); c.x += P.w * 0.04; c.y += P.h * 0.03; if (L.t === 'img') { const r = RT.get(L.id); RT.set(c.id, { src: r.src, mask: r.mask, area: r.area, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: false }); } P.layers.splice(P.layers.indexOf(L) + 1, 0, c); S.sel = c.id; }
-    else if (k === 'pixel') { if (L.t !== 'img') return toast('写真か絵をえらんでください'); return pixelSheet(L); }
     else if (k === 'sealSave') { if (L.t !== 'img') return toast('写真か絵をえらんでください'); return saveSeal(L); }
     else if (k === 'del') { P.layers = P.layers.filter(l => l !== L); S.sel = null; }
     paint(); commit(); return;
@@ -888,7 +887,7 @@ const pickApply = extract => {
     const c = JSON.parse(JSON.stringify(L)); c.id = uid(); c.name = 'とりだし'; c.mask = null; c.area = null; c.areaKind = null; c.areaInv = false;
     RT.set(c.id, { src: rt.src, mask: nm, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: false });
     P.layers.splice(P.layers.indexOf(L) + 1, 0, c); S.sel = c.id; setMode('move', true); paint(); commit();
-    toast('取り出しました。指で動かせます(元の写真は下に残っています)。「ドット絵」でドットにもできます');
+    toast('取り出しました。指で動かせます(元の写真は下に残っています)。修正の「ドット絵」でドットにもできます');
   } else {
     rt.mask = nm; rt.maskSaved = false; touch(L); S.sub = 'erase'; setMode('cut', true); paint(); commit();
     toast('えらんだものだけ残しました');

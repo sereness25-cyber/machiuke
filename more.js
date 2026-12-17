@@ -820,6 +820,7 @@ const pixelate = (base, n, ncol, outline) => {
   const cell = Math.max(1, Math.ceil(Math.max(W, H) / Math.max(sw, sh))), c = mk(ow * cell, oh * cell), cx2 = c.getContext('2d'); cx2.imageSmoothingEnabled = false; cx2.drawImage(t, 0, 0, c.width, c.height);
   return { c, cell, ow, oh, sw, sh };
 };
+MORE_SUB.pixel = L => pixelSheet(L);
 const pixelSheet = L => {
   const rt = RT.get(L.id), orig = { src: rt.src, mask: rt.mask, iw: L.iw, ih: L.ih, s: L.s, adj: L.adj, png: L.png }, base = copyCanvas(finOf(L));
   const o = { n: 48, col: '16', line: false }; let done = false;
