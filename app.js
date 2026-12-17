@@ -13,8 +13,8 @@ const DB = {
   open() {
     if (this.db) return Promise.resolve(this.db);
     return new Promise((ok, ng) => {
-      const r = indexedDB.open('shashin-kobo', 1);
-      r.onupgradeneeded = () => { const db = r.result; db.createObjectStore('projects', { keyPath: 'id' }); db.createObjectStore('blobs', { keyPath: 'id' }); };
+      const r = indexedDB.open('shashin-kobo', 2);
+      r.onupgradeneeded = () => { const db = r.result; for (const n of ['projects', 'blobs', 'stickers']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); };
       r.onsuccess = () => { this.db = r.result; ok(this.db); };
       r.onerror = () => ng(r.error);
     });
@@ -914,9 +914,10 @@ $('#edSave').onclick = () => {
   if (!P) return;
   const html = () => `<div class="sh">保存</div><div class="hs">${chips('fmt', [['jpeg', 'JPEG(写真向き)'], ['png', 'PNG(透明もOK)']], outFmt)}</div>
     <p class="note">大きさ: ${P.w} × ${P.h}${P.bg === 'transparent' && outFmt === 'jpeg' ? '<br>JPEGでは透明なところは白になります。' : ''}</p>
-    <button class="btn" data-a="go">写真に保存・共有</button>`;
+    <button class="btn" data-a="go">写真に保存・共有</button><button class="btn sub" data-a="stk">LINEスタンプにする</button>`;
   openSheet(html(), {
     fmt: v => { outFmt = v; refill(html()); },
+    stk: () => stickerSheet(),
     go: async () => {
       busy(true, '画像をつくっています…'); await saveNow();
       const c = mk(P.w, P.h), x = c.getContext('2d');
@@ -929,6 +930,119 @@ $('#edSave').onclick = () => {
     },
   }, { light: true });
 };
+
+/* ---------- LINEスタンプ ---------- */
+// LINEの静止画スタンプ: 370×320 以内・透明PNG・まわりに余白。メイン 240×240、タブ 96×74。
+const STK_W = 370, STK_H = 320, STK_NUMS = [8, 16, 24, 32, 40];
+const EDGES = [['none', 'なし'], ['white', '白ふち'], ['thick', '白ふち(太)'], ['black', '黒ふち']];
+let stkEdge = 'white';
+const renderSticker = edge => {
+  // 背景なしで全体を描いて、写っている範囲を探す
+  const full = mk(P.w, P.h), fx = full.getContext('2d'); P.layers.forEach(L => drawLayer(fx, L));
+  const k = Math.min(1, 800 / Math.max(P.w, P.h)), sm = mk(P.w * k, P.h * k); sm.getContext('2d').drawImage(full, 0, 0, sm.width, sm.height);
+  const d = sm.getContext('2d').getImageData(0, 0, sm.width, sm.height).data; let x0 = sm.width, y0 = sm.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < sm.height; y++) for (let x = 0; x < sm.width; x++) if (d[(y * sm.width + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const bx = Math.max(0, (x0 - 1) / k), by = Math.max(0, (y0 - 1) / k), bw = Math.min(P.w, (x1 + 2) / k) - bx, bh = Math.min(P.h, (y1 + 2) / k) - by;
+  const ow = { none: 0, white: 6, thick: 10, black: 6 }[edge] || 0, m = 10 + ow, s = Math.min((STK_W - m * 2) / bw, (STK_H - m * 2) / bh);
+  const t = mk(STK_W, STK_H), tx = t.getContext('2d'); tx.imageSmoothingQuality = 'high';
+  tx.drawImage(full, bx, by, bw, bh, (STK_W - bw * s) / 2, (STK_H - bh * s) / 2, bw * s, bh * s);
+  if (!ow) return t;
+  // ふち: かたちを白(黒)でぬって、まわりにずらして重ねる
+  const sil = mk(STK_W, STK_H), sx = sil.getContext('2d'); sx.drawImage(t, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = edge === 'black' ? '#222' : '#fff'; sx.fillRect(0, 0, STK_W, STK_H);
+  const out = mk(STK_W, STK_H), ox = out.getContext('2d');
+  for (const r of [ow, ow * 0.5]) for (let a = 0; a < 32; a++) ox.drawImage(sil, Math.cos(a / 32 * Math.PI * 2) * r, Math.sin(a / 32 * Math.PI * 2) * r);
+  ox.drawImage(t, 0, 0); return out;
+};
+const stickerList = async () => (await DB.all('stickers')).sort((a, b) => a.order - b.order);
+const stickerSheet = async () => {
+  closeSheet();
+  let cv0 = renderSticker(stkEdge); if (!cv0) return toast('何も写っていません');
+  const n0 = (await stickerList()).length;
+  const imgs = P.layers.filter(l => l.t === 'img'), cut = imgs.some(l => RT.get(l.id) && RT.get(l.id).mask);
+  const html = () => `<div class="sh">LINEスタンプにする</div>
+    <div class="stkprev"><img src="${cv0.toDataURL()}" alt="スタンプ"></div>
+    <div class="lab">ふち</div><div class="hs">${chips('edge', EDGES, stkEdge)}</div>
+    <div class="row" style="margin-top:10px">${imgs.length && !cut ? '<button class="chip" data-a="cut">✂︎ 人だけ切り抜く</button>' : ''}<button class="chip" data-a="txt">Aa 文字を入れる</button></div>
+    <button class="btn" data-a="add">スタンプ帳に追加</button>
+    <p class="note">いま ${n0} 個。LINEスタンプは 8・16・24・32・40 個のどれかで申請できます。</p>`;
+  openSheet(html(), {
+    edge: v => { stkEdge = v; cv0 = renderSticker(v); refill(html()); },
+    cut: () => { closeSheet(); const L = needImg(); if (L) { setMode('cut', true); personCut(L); } },
+    txt: () => { closeSheet(); setMode('text', true); textSheet(null); },
+    add: async () => {
+      if (n0 >= 40) return toast('スタンプ帳は40個までです');
+      await DB.put('stickers', { id: uid(), order: Date.now(), blob: await toBlob(cv0), main: n0 === 0 });
+      closeSheet(); toast(`スタンプ帳に追加しました(${n0 + 1}個目)。続けて別の写真もどうぞ`);
+    },
+  });
+};
+const fitCanvas = (img, w, h) => { const c = mk(w, h), x = c.getContext('2d'), s = Math.min(w / img.width, h / img.height); x.imageSmoothingQuality = 'high'; x.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s); return c; };
+// かんたんなZIP(圧縮なし)
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC_T[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+const makeZip = files => {
+  const parts = [], cen = []; let off = 0;
+  for (const f of files) {
+    const nm = new TextEncoder().encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30 + nm.length));
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0, 2], [8, 0, 2], [10, 0, 2], [12, 33, 2], [14, crc, 4], [18, sz, 4], [22, sz, 4], [26, nm.length, 2], [28, 0, 2]].forEach(([o, v, n]) => n === 4 ? lh.setUint32(o, v, true) : lh.setUint16(o, v, true));
+    new Uint8Array(lh.buffer).set(nm, 30); parts.push(lh.buffer, f.data);
+    const ch = new DataView(new ArrayBuffer(46 + nm.length));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0, 2], [10, 0, 2], [12, 0, 2], [14, 33, 2], [16, crc, 4], [20, sz, 4], [24, sz, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, v, n]) => n === 4 ? ch.setUint32(o, v, true) : ch.setUint16(o, v, true));
+    new Uint8Array(ch.buffer).set(nm, 46); cen.push(ch.buffer);
+    off += 30 + nm.length + sz;
+  }
+  const csz = cen.reduce((s, b) => s + b.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, csz, 4], [16, off, 4], [20, 0, 2]].forEach(([o, v, n]) => n === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true));
+  return new Blob([...parts, ...cen, end.buffer], { type: 'application/zip' });
+};
+const shareOrDownload = async (files, done) => {
+  if (navigator.canShare && navigator.canShare({ files })) { try { await navigator.share({ files }); toast(done); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  for (const file of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); await sleep(200); }
+  toast('保存しました');
+};
+let stkUrls = [];
+const stickerBook = async () => {
+  const list = await stickerList();
+  stkUrls.forEach(u => URL.revokeObjectURL(u)); stkUrls = list.map(s => URL.createObjectURL(s.blob));
+  const need = STK_NUMS.find(n => n >= list.length) || 40, ok = STK_NUMS.includes(list.length);
+  const html = `<div class="sh">LINEスタンプ帳<button data-a="help">申請のしかた</button></div>
+    ${list.length ? `<div class="stkgrid">${list.map((s, i) => `<button class="stk" data-a="one" data-v="${i}"><img src="${stkUrls[i]}" alt=""><span>${i + 1}${s.main ? ' ★' : ''}</span></button>`).join('')}</div>` : '<p class="note">まだありません。作品を開いて「保存」→「LINEスタンプにする」で追加できます。</p>'}
+    ${list.length ? `<p class="note">${list.length} 個。${ok ? 'このまま申請できる数です。' : `あと ${need - list.length} 個で ${need} 個になります(申請は 8・16・24・32・40 個)。`}<br>★ はメイン画像(トークルームのタブなどに出る絵)です。</p>
+    <button class="btn" data-a="zip">申請用のZIPを書き出す</button><button class="btn sub" data-a="photos">写真アプリにまとめて保存</button>` : ''}`;
+  openSheet(html, {
+    one: v => {
+      const s = list[+v];
+      actions(`${+v + 1} 番目のスタンプ`, [
+        { n: 'メイン画像にする', f: async () => { for (const x of list) { x.main = x.id === s.id; await DB.put('stickers', x); } stickerBook(); } },
+        { n: 'ひとつ前へ', f: async () => { const p = list[+v - 1]; if (p) { [p.order, s.order] = [s.order, p.order]; await DB.put('stickers', p); await DB.put('stickers', s); } stickerBook(); } },
+        { n: 'ひとつ後ろへ', f: async () => { const p = list[+v + 1]; if (p) { [p.order, s.order] = [s.order, p.order]; await DB.put('stickers', p); await DB.put('stickers', s); } stickerBook(); } },
+        { n: '削除する', danger: true, f: async () => { await DB.del('stickers', s.id); if (s.main && list.length > 1) { const nx = list.find(x => x.id !== s.id); nx.main = true; await DB.put('stickers', nx); } stickerBook(); } },
+      ]);
+    },
+    zip: async () => {
+      busy(true, 'ZIPをつくっています…');
+      const files = [];
+      for (let i = 0; i < list.length; i++) files.push({ name: String(i + 1).padStart(2, '0') + '.png', data: new Uint8Array(await list[i].blob.arrayBuffer()) });
+      const main = await blobToCanvas((list.find(s => s.main) || list[0]).blob);
+      for (const [name, w, h] of [['main.png', 240, 240], ['tab.png', 96, 74]]) files.push({ name, data: new Uint8Array(await (await toBlob(fitCanvas(main, w, h))).arrayBuffer()) });
+      const zip = new File([makeZip(files)], 'line-stickers.zip', { type: 'application/zip' });
+      busy(false); closeSheet();
+      if (!ok) toast(`いまは ${list.length} 個です。申請には ${need} 個そろえてください`);
+      await shareOrDownload([zip], '「ファイルに保存」でiPhoneに入ります');
+    },
+    photos: async () => { closeSheet(); await shareOrDownload(list.map((s, i) => new File([s.blob], `sticker-${String(i + 1).padStart(2, '0')}.png`, { type: 'image/png' })), '「画像を保存」で写真に入ります'); },
+    help: () => openSheet(`<div class="sh">申請のしかた</div><p class="note" style="font-size:14px;color:var(--ink);line-height:1.8">
+      1. 作品を開いて「保存」→「LINEスタンプにする」で、1つずつスタンプ帳に追加します。<br>
+      2. 8・16・24・32・40 個のどれかにそろえます。<br>
+      3. 「申請用のZIPを書き出す」で、01.png〜、main.png、tab.png の入ったZIPができます。<br>
+      4. LINE Creators Market(creator.line.me)にログインして、新しいスタンプを作り、画像の「ZIPアップロード」でこのZIPを選びます。<br>
+      5. タイトルや説明を入れて申請します。<br>
+      ※ 自分で撮った写真を使ってください。人が写っている場合は、その人の許可をもらいましょう。</p><button class="btn sub" data-a="back">もどる</button>`, { back: stickerBook }),
+  });
+};
+$('#stkBook').onclick = stickerBook;
 
 /* ---------- はじまり ---------- */
 renderHome();
