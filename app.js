@@ -339,7 +339,8 @@ const newDrawLayer = () => {
 const ensureDraw = () => { let L = selL(); if (L && L.draw) return L; L = [...P.layers].reverse().find(l => l.draw && l.vis); if (L) { S.sel = L.id; return L; } return newDrawLayer(); };
 const needImg = () => {
   let L = selL();
-  if (!L || L.t !== 'img') { L = [...P.layers].reverse().find(l => l.t === 'img' && l.vis); if (L) S.sel = L.id; }
+  // 描いた紙ではなく、写真をえらぶ(写真がないときだけ紙)
+  if (!L || L.t !== 'img' || L.draw) { const imgs = [...P.layers].reverse().filter(l => l.t === 'img' && l.vis); L = imgs.find(l => !l.draw) || (L && L.t === 'img' ? L : imgs[0]); if (L) S.sel = L.id; }
   if (!L) { toast('先に写真を入れてください'); return null; }
   return L;
 };
