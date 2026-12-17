@@ -112,7 +112,7 @@ const applyAdj = (src, a) => {
 // 文字レイヤー: { id, t:'text', x, y, s, r, op, blend, vis, text, font, size, color, style, sub }
 let P = null;
 const RT = new Map();   // id -> { src, mask, out, fin, dirty, adjDirty, srcSaved, maskSaved }
-const S = { mode: 'move', sub: 'erase', sel: null, view: { s: 1, x: 0, y: 0 }, brush: { size: 60, hard: 50, str: 70, tol: 32, dalpha: 100 }, color: '#e8547f', pen: 'pen', stab: true, psize: { pencil: 4, pen: 6, magic: 14, fude: 18, water: 40, air: 60, crayon: 18, marker: 24, neon: 10, spray: 40, eraser: 24 }, clone: null, cloneSet: false, crop: null, cropAR: 'free', hist: [], hi: -1, preview: false };
+const S = { mode: 'move', sub: 'erase', sel: null, view: { s: 1, x: 0, y: 0 }, brush: { size: 60, hard: 50, str: 70, tol: 32, dalpha: 100, gap: 4 }, color: '#e8547f', pen: 'pen', stab: true, psize: { pencil: 4, pen: 6, magic: 14, fude: 18, water: 40, air: 60, crayon: 18, marker: 24, neon: 10, spray: 40, eraser: 24 }, clone: null, cloneSet: false, crop: null, cropAR: 'free', hist: [], hi: -1, preview: false };
 const layerOf = id => P && P.layers.find(l => l.id === id);
 const selL = () => layerOf(S.sel);
 
@@ -378,7 +378,7 @@ const showOpts = () => {
     h += dcols();
   } else if (sub === 'eraserD') h += `<label><span>太さ</span><input type="range" min="1" max="120" value="${S.psize.eraser}" data-o="psize"></label>`;
   else if (sub === 'pickobj' && !(S.pick && S.pick.mask)) h += '<div style="margin:2px 0 4px">取り出したいもの(人・物・動物など)をタップしてください</div>';
-  else if (sub === 'pick') h += '<div style="margin:2px 0 4px">色をとりたいところをタップしてください</div>'; else if (sub === 'fill') h += dcols() + '<div style="margin:2px 0 4px">線でかこまれたところをタップすると、色をぬります</div>';
+  else if (sub === 'pick') h += '<div style="margin:2px 0 4px">色をとりたいところをタップしてください</div>'; else if (sub === 'fill') h += `<label><span>すき間</span><input type="range" min="0" max="16" value="${b.gap}" data-o="gap"></label>` + dcols() + '<div style="margin:2px 0 4px">線でかこまれた内側をタップすると、そこだけぬります</div>';
   else if (BRUSHES.includes(sub)) {
     h += `<label><span>太さ</span><input type="range" min="8" max="200" value="${b.size}" data-o="size"></label>`;
     h += `<label><span>かたさ</span><input type="range" min="0" max="100" value="${b.hard}" data-o="hard"></label>`;
@@ -627,27 +627,45 @@ const eyedrop = p => {
   S.color = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join('');
   S.sub = 'brush'; setMode('draw', true); toast('この色をとりました');
 };
-// ぬりつぶし: タップしたところと同じ色(透明もふくむ)のつながった範囲をぬる
+// ぬりつぶし: 画面に見えている線(どの紙・写真でも)で囲まれた内側だけをぬる
+const dilate = (m, W, H, g) => {   // 0/1 の図を g だけ太らせる
+  if (g <= 0) return m;
+  const t = new Uint8Array(W * H), o = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) { let c = 0; const r = y * W; for (let x = 0; x < Math.min(g, W); x++) c += m[r + x]; for (let x = 0; x < W; x++) { if (x + g < W) c += m[r + x + g]; if (x - g - 1 >= 0) c -= m[r + x - g - 1]; t[r + x] = c > 0 ? 1 : 0; } }
+  for (let x = 0; x < W; x++) { let c = 0; for (let y = 0; y < Math.min(g, H); y++) c += t[y * W + x]; for (let y = 0; y < H; y++) { if (y + g < H) c += t[(y + g) * W + x]; if (y - g - 1 >= 0) c -= t[(y - g - 1) * W + x]; o[y * W + x] = c > 0 ? 1 : 0; } }
+  return o;
+};
 const bucket = (L, p) => {
-  const rt = RT.get(L.id), q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y), sx = Math.floor(l.x), sy = Math.floor(l.y), W = L.iw, H = L.ih;
+  const rt = RT.get(L.id), q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y), sx = Math.floor(l.x), sy = Math.floor(l.y), W = L.iw, H = L.ih, N = W * H;
   if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
-  const d = rt.src.getContext('2d').getImageData(0, 0, W, H).data, i0 = (sy * W + sx) * 4, c0 = [d[i0], d[i0 + 1], d[i0 + 2], d[i0 + 3]];
-  const seen = new Uint8Array(W * H), st = [sy * W + sx], out = new ImageData(W, H), o = out.data, tol = 60 * 60 * 4;
-  const hx = parseInt(S.color.slice(1), 16), cr = hx >> 16, cg = (hx >> 8) & 255, cb = hx & 255;
-  let n = 0;
-  while (st.length) {
-    const k = st.pop(); if (seen[k]) continue; seen[k] = 1; const i = k * 4;
-    const da = d[i + 3] - c0[3], dr = (d[i] - c0[0]) * Math.min(d[i + 3], c0[3]) / 255, dg = (d[i + 1] - c0[1]) * Math.min(d[i + 3], c0[3]) / 255, db = (d[i + 2] - c0[2]) * Math.min(d[i + 3], c0[3]) / 255;
-    if (dr * dr + dg * dg + db * db + da * da > tol) continue;
-    o[i] = cr; o[i + 1] = cg; o[i + 2] = cb; o[i + 3] = 255; n++;
-    const x = k % W, y = (k / W) | 0; if (x > 0) st.push(k - 1); if (x < W - 1) st.push(k + 1); if (y > 0) st.push(k - W); if (y < H - 1) st.push(k + W);
+  // 見えているレイヤー全部を、この紙の向き・大きさで描いて境目にする
+  const ref = mk(W, H), rx = ref.getContext('2d');
+  rx.translate(W / 2, H / 2); rx.scale(1 / (L.s * (L.fx || 1)), 1 / (L.s * (L.fy || 1))); rx.rotate(-(L.r || 0)); rx.translate(-L.x, -L.y);
+  P.layers.forEach(x => drawLayer(rx, x));
+  const d = rx.getImageData(0, 0, W, H).data, s0 = (sy * W + sx) * 4, a0 = d[s0 + 3] / 255, c0 = [d[s0] * a0, d[s0 + 1] * a0, d[s0 + 2] * a0, d[s0 + 3]];
+  const diff = i => { const a = d[i + 3] / 255, dr = d[i] * a - c0[0], dg = d[i + 1] * a - c0[1], db = d[i + 2] * a - c0[2], da = d[i + 3] - c0[3]; return dr * dr + dg * dg + db * db + da * da; };
+  const T = 48 * 48 * 3, bar = new Uint8Array(N), core = new Uint8Array(N);
+  for (let i = 0; i < N; i++) { const v = diff(i * 4); if (v > T) bar[i] = 1; if (v > T * 6) core[i] = 1; }
+  // すき間をふさぐ: 線を少し太らせてから流しこむ
+  let g = Math.round(S.brush.gap / (S.view.s * L.s)), barG = dilate(bar, W, H, g);
+  if (barG[sy * W + sx]) { g = 0; barG = bar; }   // 線のすぐ近くをタップしたとき
+  const reg = new Uint8Array(N), st = new Int32Array(N); let sp = 0, n = 0; st[sp++] = sy * W + sx; reg[sy * W + sx] = 1;
+  while (sp) {
+    const k = st[--sp]; n++; const x = k % W;
+    if (x > 0 && !reg[k - 1] && !barG[k - 1]) { reg[k - 1] = 1; st[sp++] = k - 1; }
+    if (x < W - 1 && !reg[k + 1] && !barG[k + 1]) { reg[k + 1] = 1; st[sp++] = k + 1; }
+    if (k >= W && !reg[k - W] && !barG[k - W]) { reg[k - W] = 1; st[sp++] = k - W; }
+    if (k < N - W && !reg[k + W] && !barG[k + W]) { reg[k + W] = 1; st[sp++] = k + W; }
   }
-  if (!n) return;
-  const reg = mk(W, H); reg.getContext('2d').putImageData(out, 0, 0);
-  const nc = mk(W, H), x = nc.getContext('2d');
-  for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) x.drawImage(reg, ox, oy);   // 線のきわのすき間をうめる
-  x.drawImage(rt.src, 0, 0);   // 線は上に
+  // ふさいだ分だけ線のきわまで広げる(線の真ん中はこえない)
+  const grown = dilate(reg, W, H, g + 1), out = new ImageData(W, H), o = out.data;
+  const hx = parseInt(S.color.slice(1), 16), cr = hx >> 16, cg = (hx >> 8) & 255, cb = hx & 255; let area = 0;
+  for (let i = 0; i < N; i++) if (grown[i] && !core[i]) { o[i * 4] = cr; o[i * 4 + 1] = cg; o[i * 4 + 2] = cb; o[i * 4 + 3] = 255; area++; }
+  if (!area) return;
+  const regC = mk(W, H); regC.getContext('2d').putImageData(out, 0, 0);
+  const nc = mk(W, H), x = nc.getContext('2d'); x.drawImage(regC, 0, 0); x.drawImage(rt.src, 0, 0);   // この紙の線は上に
   rt.src = nc; rt.srcSaved = false; touch(L, true); paint(); commit();
+  if (area > N * 0.9) toast('線にすき間があると外までぬれます。「↶」でもどして、線をつなげるか「すき間」を大きくしてください');
 };
 const dabAt = (x, y) => {
   if (DRAWS.includes(S.sub)) return drawDot(x, y);
