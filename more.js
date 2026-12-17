@@ -781,3 +781,64 @@ const animSheet = base => {
     },
   }, { light: true, onClose: () => clearInterval(animTimer) });
 };
+
+/* ---------- ドット絵にする(えらんだレイヤーを、透明はそのままで) ---------- */
+const kmeans = (px, k) => {   // 色をk色にまとめる
+  if (px.length <= k) return px.map(p => p.slice());
+  let cs = []; for (let i = 0; i < k; i++) cs.push(px[Math.floor((i + 0.5) / k * px.length)].slice());
+  px.sort((a, b) => (a[0] * 0.3 + a[1] * 0.59 + a[2] * 0.11) - (b[0] * 0.3 + b[1] * 0.59 + b[2] * 0.11));
+  cs = cs.map((_, i) => px[Math.floor((i + 0.5) / k * px.length)].slice());
+  for (let it = 0; it < 8; it++) {
+    const sum = cs.map(() => [0, 0, 0, 0]);
+    for (const p of px) { let b = 0, bd = Infinity; for (let j = 0; j < cs.length; j++) { const c = cs[j], d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2; if (d < bd) { bd = d; b = j; } } const s = sum[b]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++; }
+    cs = cs.map((c, j) => sum[j][3] ? [sum[j][0] / sum[j][3], sum[j][1] / sum[j][3], sum[j][2] / sum[j][3]] : c);
+  }
+  return cs;
+};
+const PX_COLS = [['0', 'そのまま'], ['32', '32色'], ['16', '16色'], ['8', '8色'], ['4', '4色']];
+const pixelate = (base, n, ncol, outline) => {
+  const W = base.width, H = base.height, sw = Math.max(4, Math.round(W >= H ? n : n * W / H)), sh = Math.max(4, Math.round(H >= W ? n : n * H / W));
+  const sm = scaled(base, sw, sh), x = sm.getContext('2d'), D = x.getImageData(0, 0, sw, sh), d = D.data;
+  for (let i = 0; i < sw * sh; i++) d[i * 4 + 3] = d[i * 4 + 3] > 110 ? 255 : 0;   // すけているところは、すけるか・ぬるかのどちらかに
+  if (+ncol) {
+    const px = []; for (let i = 0; i < sw * sh; i++) if (d[i * 4 + 3]) px.push([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+    const pal = kmeans(px, +ncol);
+    for (let i = 0; i < sw * sh; i++) if (d[i * 4 + 3]) { let b = pal[0], bd = Infinity; for (const c of pal) { const e = (d[i * 4] - c[0]) ** 2 + (d[i * 4 + 1] - c[1]) ** 2 + (d[i * 4 + 2] - c[2]) ** 2; if (e < bd) { bd = e; b = c; } } d[i * 4] = b[0]; d[i * 4 + 1] = b[1]; d[i * 4 + 2] = b[2]; }
+  }
+  let ow = sw, oh = sh, out = D;
+  if (outline) {   // まわりに1マスの黒いふち
+    ow = sw + 2; oh = sh + 2; out = new ImageData(ow, oh);
+    const op = i => { const xx = i % sw, yy = (i / sw) | 0; return xx >= 0 && yy >= 0 && xx < sw && yy < sh && d[i * 4 + 3]; };
+    for (let y = 0; y < oh; y++) for (let xx = 0; xx < ow; xx++) {
+      const sx = xx - 1, sy = y - 1, o = (y * ow + xx) * 4;
+      if (sx >= 0 && sy >= 0 && sx < sw && sy < sh && d[(sy * sw + sx) * 4 + 3]) { const i = (sy * sw + sx) * 4; out.data[o] = d[i]; out.data[o + 1] = d[i + 1]; out.data[o + 2] = d[i + 2]; out.data[o + 3] = 255; continue; }
+      let near = false; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const tx = sx + dx, ty = sy + dy; if (tx >= 0 && ty >= 0 && tx < sw && ty < sh && op(ty * sw + tx)) near = true; }
+      if (near) { out.data[o] = 34; out.data[o + 1] = 32; out.data[o + 2] = 40; out.data[o + 3] = 255; }
+    }
+  }
+  const t = mk(ow, oh); t.getContext('2d').putImageData(out, 0, 0);
+  const cell = Math.max(1, Math.ceil(Math.max(W, H) / Math.max(sw, sh))), c = mk(ow * cell, oh * cell), cx2 = c.getContext('2d'); cx2.imageSmoothingEnabled = false; cx2.drawImage(t, 0, 0, c.width, c.height);
+  return { c, cell, ow, oh, sw, sh };
+};
+const pixelSheet = L => {
+  const rt = RT.get(L.id), orig = { src: rt.src, mask: rt.mask, iw: L.iw, ih: L.ih, s: L.s, adj: L.adj, png: L.png }, base = copyCanvas(finOf(L));
+  const o = { n: 48, col: '16', line: false }; let done = false;
+  const apply = () => {
+    const r = pixelate(base, o.n, o.col, o.line), k = orig.iw / (r.sw * r.c.width / r.ow);   // 見た目の大きさはそのまま
+    rt.src = r.c; rt.mask = null; L.iw = r.c.width; L.ih = r.c.height; L.s = orig.s * k; L.adj = { ...ADJ0 }; L.png = true;
+    rt.srcSaved = false; rt.maskSaved = false; touch(L, true); paint(); done = true;
+  };
+  const back = () => { rt.src = orig.src; rt.mask = orig.mask; L.iw = orig.iw; L.ih = orig.ih; L.s = orig.s; L.adj = orig.adj; L.png = orig.png; rt.srcSaved = false; rt.maskSaved = false; touch(L, true); paint(); done = false; };
+  const html = () => `<div class="sh">ドット絵にする</div>
+    ${slider('n', 'ドットの数', o.n, 12, 128)}<p class="note" style="margin-top:-4px">小さいほど、ドットが大きく、ゲームっぽくなります。</p>
+    <div class="lab">色の数</div><div class="hs">${chips('col', PX_COLS, o.col)}</div>
+    <div class="lab">ふち</div><div class="hs">${chips('line', [['0', 'なし'], ['1', '黒いふち']], o.line ? '1' : '0')}</div>
+    <button class="btn" data-a="ok">できた</button><button class="btn sub" data-a="cancel">やめる(元にもどす)</button>`;
+  let t;
+  openSheet(html(), {
+    n: v => { o.n = +v; clearTimeout(t); t = setTimeout(apply, 60); }, nEnd: v => { o.n = +v; apply(); },
+    col: v => { o.col = v; apply(); refill(html()); }, line: v => { o.line = v === '1'; apply(); refill(html()); },
+    ok: () => { closeSheet(); }, cancel: () => { back(); closeSheet(); },
+  }, { light: true, onClose: () => { if (done) { commit(); toast('ドット絵にしました。「↶」で元にもどせます'); } } });
+  apply();
+};
