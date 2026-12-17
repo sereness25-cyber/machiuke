@@ -13,8 +13,8 @@ const DB = {
   open() {
     if (this.db) return Promise.resolve(this.db);
     return new Promise((ok, ng) => {
-      const r = indexedDB.open('shashin-kobo', 2);
-      r.onupgradeneeded = () => { const db = r.result; for (const n of ['projects', 'blobs', 'stickers']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); };
+      const r = indexedDB.open('shashin-kobo', 3);
+      r.onupgradeneeded = () => { const db = r.result; for (const n of ['projects', 'blobs', 'stickers', 'seals']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); };
       r.onsuccess = () => { this.db = r.result; ok(this.db); };
       r.onerror = () => ng(r.error);
     });
@@ -171,6 +171,7 @@ const textBox = (ctx, L) => {
 const drawTextLayer = (ctx, L) => {
   const b = textBox(ctx, L), lh = L.size * 1.3; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
   if (L.style === 'label') { ctx.save(); ctx.fillStyle = L.sub; const px = L.size * 0.45, py = L.size * 0.25, w = b.w + px * 2, h = b.h + py * 2, r = Math.min(L.size * 0.4, h / 2); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, r); else ctx.rect(-w / 2, -h / 2, w, h); ctx.fill(); ctx.restore(); }
+  if (BUBBLES[L.style]) drawBubble(ctx, L, b);
   b.lines.forEach((l, i) => {
     const y = -b.h / 2 + lh * (i + 0.5);
     if (L.style === 'outline') { ctx.save(); ctx.strokeStyle = L.sub; ctx.lineWidth = L.size * 0.18; ctx.lineJoin = 'round'; ctx.strokeText(l, 0, y); ctx.restore(); }
@@ -178,7 +179,7 @@ const drawTextLayer = (ctx, L) => {
     ctx.fillStyle = L.color; ctx.fillText(l, 0, y); ctx.restore();
   });
 };
-const sizeOf = (L, ctx) => { if (L.t === 'img') return { w: L.iw, h: L.ih }; const b = textBox(ctx || cx, L); return { w: b.w + (L.style === 'label' ? L.size * 0.9 : 0), h: b.h + (L.style === 'label' ? L.size * 0.5 : 0) }; };
+const sizeOf = (L, ctx) => { if (L.t === 'img') return { w: L.iw, h: L.ih }; const b = textBox(ctx || cx, L), bp = bubblePad(L); if (bp) return { w: b.w + bp.w, h: b.h + bp.h }; return { w: b.w + (L.style === 'label' ? L.size * 0.9 : 0), h: b.h + (L.style === 'label' ? L.size * 0.5 : 0) }; };
 
 /* ---------- 描く ---------- */
 const drawLayer = (ctx, L, fast) => {
@@ -323,7 +324,7 @@ new ResizeObserver(() => { if (!P || !$('#editor').classList.contains('on')) ret
 
 /* ---------- モード ---------- */
 const CUT_SUBS = [['pickobj', 'えらんで取り出す'], ['bgclear', '背景を透明に'], ['person', '人だけ残す'], ['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
-const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['hsl', '色ごと'], ['bokeh', '背景ぼかし'], ['remove', '物を消す'], ['sky', '空'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
+const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['hsl', '色ごと'], ['bokeh', '背景ぼかし'], ['remove', '物を消す'], ['sky', '空'], ['art', 'イラスト風'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
 const BEAUTY_SUBS = [['auto', 'おまかせ盛り'], ['face', '顔を整える'], ['warp', 'ゆがみ'], ['heal', 'ニキビ消し'], ['dodge', '明るく']];
 const DRAW_SUBS = [['brush', 'ペン'], ['eraserD', '消しゴム'], ['fill', 'ぬりつぶし'], ['pick', 'スポイト'], ['newDraw', '＋新しい紙'], ['clearD', '全部消す']];
 const DRAWS = ['brush', 'eraserD'];
@@ -351,7 +352,7 @@ const setMode = (m, quiet) => {
   document.querySelectorAll('#tools [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   const sub = $('#sub'), opts = $('#opts'); sub.innerHTML = ''; opts.classList.remove('on');
   if (m === 'move') {
-    sub.innerHTML = [['fx', '左右反転'], ['fy', '上下反転'], ['straight', 'まっすぐ'], ['center', '真ん中'], ['fill', 'いっぱいに'], ['dup', '複製'], ['del', '削除']].map(([k, n]) => `<button data-s="${k}">${n}</button>`).join('');
+    sub.innerHTML = [['fx', '左右反転'], ['fy', '上下反転'], ['straight', 'まっすぐ'], ['center', '真ん中'], ['fill', 'いっぱいに'], ['dup', '複製'], ['sealSave', 'シールに保存'], ['del', '削除']].map(([k, n]) => `<button data-s="${k}">${n}</button>`).join('');
     if (!quiet) hint(P.layers.length ? '写真をタップして選び、指で動かします' : '「写真」から写真を入れましょう');
   } else if (BMODES.includes(m)) {
     if (m === 'draw') ensureDraw(); else if (!needImg()) return setMode('move', true);
@@ -367,7 +368,8 @@ const setMode = (m, quiet) => {
     sub.innerHTML = [['free', '自由'], ['orig', '元の形'], ['1', '1:1'], ['0.8', '4:5'], ['0.75', '3:4'], ['0.5625', '9:16'], ['1.7778', '16:9'], ['rot', '90°回す'], ['ok', '決定'], ['cancel', 'やめる']].map(([k, n]) => `<button data-s="${k}" class="${k === 'free' ? 'on' : k === 'ok' ? 'go' : ''}">${n}</button>`).join('');
     if (!quiet) hint('四すみを動かして形を決めます');
   } else if (m === 'text') {
-    sub.innerHTML = '<button data-s="newText" class="go">＋ 文字を入れる</button><button data-s="editText">文字を直す</button><button data-s="del">削除</button>';
+    sub.innerHTML = '<button data-s="newText" class="go">＋ 文字</button><button data-s="seal" class="go">＋ シール</button><button data-s="bubble" class="go">＋ 吹き出し</button><button data-s="editText">文字を直す</button><button data-s="del">削除</button>';
+    if (!quiet) hint('文字・シール・吹き出しを入れます');
   }
   paint();
 };
@@ -393,7 +395,7 @@ const showOpts = () => {
 $('#opts').addEventListener('input', ev => { const o = ev.target.dataset.o; if (o === 'psize') S.psize[penKind()] = +ev.target.value; else if (o) S.brush[o] = +ev.target.value; });
 $('#opts').addEventListener('change', ev => { if (ev.target.dataset.dcp !== undefined) { S.color = ev.target.value; showOpts(); } });
 $('#opts').addEventListener('click', ev => { const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.closest('[data-penpick]')) return penSheet(); const pn = ev.target.closest('[data-pen]'); if (pn) { choosePen(pn.dataset.pen); return; } if (ev.target.closest('[data-stab]')) { S.stab = !S.stab; showOpts(); toast(S.stab ? '手ぶれ補正: オン(線がなめらかに)' : '手ぶれ補正: オフ'); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
-$('#tools').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b || !P) return; const m = b.dataset.m; if (m === 'add') return addPhotos(); if (m === 'text' && !P.layers.some(l => l.t === 'text')) { setMode('text', true); return textSheet(null); } setMode(m); };
+$('#tools').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b || !P) return; const m = b.dataset.m; if (m === 'add') return addPhotos(); setMode(m); };
 $('#sub').onclick = ev => {
   const b = ev.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s, L = selL();
   if (S.mode === 'move' || (S.mode === 'text' && k === 'del')) {
@@ -402,6 +404,7 @@ $('#sub').onclick = ev => {
     else if (k === 'center') { L.x = P.w / 2; L.y = P.h / 2; }
     else if (k === 'fill') { const z = sizeOf(L); L.s = Math.max(P.w / z.w, P.h / z.h); L.r = 0; L.x = P.w / 2; L.y = P.h / 2; }
     else if (k === 'dup') { const c = JSON.parse(JSON.stringify(L)); c.id = uid(); c.x += P.w * 0.04; c.y += P.h * 0.03; if (L.t === 'img') { const r = RT.get(L.id); RT.set(c.id, { src: r.src, mask: r.mask, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: false }); } P.layers.splice(P.layers.indexOf(L) + 1, 0, c); S.sel = c.id; }
+    else if (k === 'sealSave') { if (L.t !== 'img') return toast('写真か絵をえらんでください'); return saveSeal(L); }
     else if (k === 'del') { P.layers = P.layers.filter(l => l !== L); S.sel = null; }
     paint(); commit(); return;
   }
@@ -434,7 +437,7 @@ $('#sub').onclick = ev => {
     const ar = k === 'free' ? 0 : k === 'orig' ? P.w / P.h : +k; if (ar) { let w = P.w, h = w / ar; if (h > P.h) { h = P.h; w = h * ar; } S.crop = { x: (P.w - w) / 2, y: (P.h - h) / 2, w, h }; }
     return paint();
   }
-  if (S.mode === 'text') { if (k === 'newText') return textSheet(null); if (k === 'editText') { if (!L || L.t !== 'text') return toast('直したい文字をタップしてください'); return textSheet(L); } }
+  if (S.mode === 'text') { if (k === 'seal') return sealSheet(); if (k === 'bubble') return bubbleSheet(); if (k === 'newText') return textSheet(null); if (k === 'editText') { if (!L || L.t !== 'text') return toast('直したい文字をタップしてください'); return textSheet(L); } }
 };
 
 /* ---------- 写真を足す ---------- */
@@ -1126,19 +1129,21 @@ const featherSheet = L => openSheet(`<div class="sh">ふちをぼかす</div><di
 }, { light: true });
 
 /* ---------- 文字 ---------- */
-const textSheet = L0 => {
-  const editing = !!L0, L = L0 || { id: uid(), t: 'text', x: P.w / 2, y: P.h * 0.8, s: 1, r: 0, op: 1, blend: 'source-over', vis: true, text: '', font: 'Zen Maru Gothic', size: Math.round(Math.min(P.w, P.h) * 0.09), color: '#ffffff', style: 'shadow', sub: '#000000' };
+const textSheet = (L0, preset) => {
+  const editing = !!L0, L = L0 || { id: uid(), t: 'text', x: P.w / 2, y: P.h * 0.8, s: 1, r: 0, op: 1, blend: 'source-over', vis: true, text: '', font: 'Zen Maru Gothic', size: Math.round(Math.min(P.w, P.h) * 0.09), color: '#ffffff', style: 'shadow', sub: '#000000', ...(preset || {}) };
   let t;
   const html = () => `<div class="sh">${editing ? '文字を直す' : '文字を入れる'}</div>
     <textarea data-i="text" placeholder="ここに入力">${esc(L.text)}</textarea>
     <div class="lab">書体</div><div class="hs">${FONTS.map(([f, n]) => `<button class="chip fontchip ${L.font === f ? 'on' : ''}" data-a="font" data-v="${f}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
     <div class="lab">色</div><div class="row">${swatches('color', L.color)}</div>
-    <div class="lab">かざり</div><div class="hs">${chips('style', [['plain', 'なし'], ['shadow', 'かげ'], ['outline', 'ふちどり'], ['label', 'ラベル']], L.style)}</div>
-    ${L.style === 'outline' || L.style === 'label' ? `<div class="lab">かざりの色</div><div class="row">${swatches('sub', L.sub)}</div>` : ''}
+    <div class="lab">かざり</div><div class="hs">${chips('style', [['plain', 'なし'], ['shadow', 'かげ'], ['outline', 'ふちどり'], ['label', 'ラベル'], ['bubble', '吹き出し'], ['think', 'もやもや'], ['shout', 'さけび'], ['box', '四角わく']], L.style)}</div>
+    ${L.style === 'bubble' || L.style === 'think' ? `<div class="lab">しっぽの向き</div><div class="hs">${chips('tail', TAILS, L.tail || 'bl')}</div>` : ''}
+    ${L.style !== 'plain' && L.style !== 'shadow' ? `<div class="lab">${BUBBLES[L.style] ? '吹き出しの色' : 'かざりの色'}</div><div class="row">${swatches('sub', L.sub)}</div>` : ''}
     <button class="btn" data-a="${editing ? 'done' : 'add'}">${editing ? 'できた' : '入れる'}</button>`;
   const upd = (k, v, re = true) => { L[k] = v; if (editing) { if (k === 'font') fontsFor({ layers: [L] }).then(paint); paint(); clearTimeout(t); t = setTimeout(commit, 500); } if (re) refill(html()); };
   openSheet(html(), {
-    text: v => upd('text', v, false), font: v => upd('font', v), color: v => upd('color', v), sub: v => upd('sub', v), style: v => upd('style', v),
+    text: v => upd('text', v, false), font: v => upd('font', v), color: v => upd('color', v), sub: v => upd('sub', v), tail: v => upd('tail', v),
+    style: v => { if (BUBBLES[v] && !BUBBLES[L.style] && L.color === '#ffffff') { L.color = '#2b2a33'; L.sub = '#ffffff'; } upd('style', v); },
     add: async () => { if (!L.text.trim()) return toast('文字を入力してください'); closeSheet(); await fontsFor({ layers: [L] }); P.layers.push(L); S.sel = L.id; setMode('text', true); paint(); commit(); hint('指で動かし、2本指で大きさを変えます'); },
     done: closeSheet,
   });

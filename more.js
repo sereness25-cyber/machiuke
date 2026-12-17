@@ -303,3 +303,189 @@ MORE_SUB.hsl = L => {
     reset: () => { L.adj.hsl = null; done(); refill(html()); },
   }, { light: true, onClose: () => { if (S.preview) done(); } });
 };
+
+/* ---------- 5. コラージュ ---------- */
+const COL_ROWS = { 1: [[1]], 2: [[1, 1], [2]], 3: [[1, 2], [2, 1], [3]], 4: [[2, 2], [1, 3], [3, 1]], 5: [[2, 3], [3, 2], [1, 2, 2]], 6: [[3, 3], [2, 2, 2], [1, 2, 3]], 7: [[3, 4], [2, 3, 2], [1, 3, 3]], 8: [[4, 4], [3, 2, 3], [2, 3, 3]], 9: [[3, 3, 3], [2, 3, 4]] };
+// 並べ方: rows=各段の数。tr=true なら縦と横を入れかえる
+const colCells = (rows, tr) => { const out = []; rows.forEach((n, r) => { for (let i = 0; i < n; i++) { const c = [i / n, r / rows.length, 1 / n, 1 / rows.length]; out.push(tr ? [c[1], c[0], c[3], c[2]] : c); } }); return out; };
+const colLayouts = n => { const L = []; (COL_ROWS[n] || [[n]]).forEach(r => { L.push(colCells(r, false)); if (r.length > 1 || r[0] > 1) L.push(colCells(r, true)); }); return L; };
+const COL_AR = [['1', '正方形'], ['0.8', '縦 4:5'], ['0.5625', 'スマホ 9:16'], ['1.333', '横 4:3']];
+const coverDraw = (x, img, dx, dy, dw, dh) => { const s = Math.max(dw / img.width, dh / img.height), sw = dw / s, sh = dh / s; x.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, dx, dy, dw, dh); };
+const collageStart = async () => {
+  const fs = (await pickFiles(true)).slice(0, 9); if (!fs.length) return;
+  busy(true, '写真を読みこみ中…'); const ims = [];
+  for (const f of fs) { const r = await importBlob(f); if (r) ims.push(r); }
+  busy(false); if (!ims.length) return toast('写真を読みこめませんでした');
+  const o = { lay: 0, ar: '1', gap: 3, round: 2, bg: '#ffffff' }, lays = colLayouts(ims.length);
+  const geo = (W, H, cell) => { const g = o.gap / 100 * Math.min(W, H), [x, y, w, h] = cell; return [x * W + g * (x === 0 ? 1 : 0.5), y * H + g * (y === 0 ? 1 : 0.5), w * W - g * ((x === 0 ? 1 : 0.5) + (x + w >= 0.999 ? 1 : 0.5)), h * H - g * ((y === 0 ? 1 : 0.5) + (y + h >= 0.999 ? 1 : 0.5))]; };
+  const draw1 = (W, H, cells, round) => { const c = mk(W, H), x = c.getContext('2d'); x.fillStyle = o.bg; x.fillRect(0, 0, W, H); cells.forEach((cell, i) => { const [gx, gy, gw, gh] = geo(W, H, cell), im = ims[i % ims.length].c; x.save(); x.beginPath(); if (x.roundRect) x.roundRect(gx, gy, gw, gh, round / 100 * Math.min(W, H)); else x.rect(gx, gy, gw, gh); x.clip(); coverDraw(x, im, gx, gy, gw, gh); x.restore(); }); return c; };
+  const thumb = cells => { const ar = +o.ar, W = ar >= 1 ? 64 : 64 * ar, H = ar >= 1 ? 64 / ar : 64, c = mk(W, H), x = c.getContext('2d'); x.fillStyle = '#e6e2dc'; x.fillRect(0, 0, W, H); cells.forEach(cell => { const [a, b, w, h] = cell; x.fillStyle = '#7d7a86'; x.fillRect(a * W + 1.5, b * H + 1.5, w * W - 3, h * H - 3); }); return c.toDataURL(); };
+  const html = () => { const ar = +o.ar, pw = ar >= 1 ? 300 : 300 * ar, ph = ar >= 1 ? 300 / ar : 300; return `<div class="sh">コラージュ(${ims.length}枚)</div>
+    <div class="stkprev"><img src="${draw1(pw * 2, ph * 2, lays[o.lay], o.round).toDataURL('image/jpeg', 0.85)}" alt="" style="max-height:260px"></div>
+    <div class="lab">ならべ方</div><div class="hs">${lays.map((l, i) => `<button class="chip lay ${i === o.lay ? 'on' : ''}" data-a="lay" data-v="${i}"><img src="${thumb(l)}" alt=""></button>`).join('')}</div>
+    <div class="lab">形</div><div class="hs">${chips('ar', COL_AR, o.ar)}</div>
+    ${slider('gap', 'すき間', o.gap, 0, 10)}${slider('round', '角まる', o.round, 0, 20)}
+    <div class="lab">すき間の色</div><div class="row">${swatches('bg', o.bg)}</div>
+    <button class="btn" data-a="go">これで作る</button><p class="note">作ったあとも、1枚ずつ動かしたり、切り抜いたり、直したりできます。</p>`; };
+  let t;
+  const re = () => { clearTimeout(t); t = setTimeout(() => refill(html()), 120); };
+  openSheet(html(), {
+    lay: v => { o.lay = +v; refill(html()); }, ar: v => { o.ar = v; refill(html()); }, bg: v => { o.bg = v; refill(html()); },
+    gap: v => { o.gap = +v; re(); }, round: v => { o.round = +v; re(); },
+    go: () => {
+      closeSheet(); busy(true, 'コラージュを作っています…');
+      const ar = +o.ar, W = ar >= 1 ? 2400 : Math.round(2400 * ar), H = ar >= 1 ? Math.round(2400 / ar) : 2400;
+      RT.clear(); P = { id: uid(), name: 'コラージュ', w: W, h: H, bg: o.bg, layers: [] };
+      lays[o.lay].forEach((cell, i) => {
+        const [gx, gy, gw, gh] = geo(W, H, cell), im = ims[i % ims.length], c = mk(gw, gh); coverDraw(c.getContext('2d'), im.c, 0, 0, c.width, c.height);
+        const L = { id: uid(), t: 'img', name: '写真' + (i + 1), x: gx + gw / 2, y: gy + gh / 2, s: 1, r: 0, fx: 1, fy: 1, op: 1, blend: 'source-over', vis: true, iw: c.width, ih: c.height, img: null, edit: null, mask: null, adj: { ...ADJ0 } };
+        let m = null; if (o.round) { m = mk(c.width, c.height); const mx = m.getContext('2d'); mx.fillStyle = '#fff'; mx.beginPath(); if (mx.roundRect) mx.roundRect(0, 0, c.width, c.height, o.round / 100 * Math.min(W, H)); else mx.rect(0, 0, c.width, c.height); mx.fill(); }
+        RT.set(L.id, { src: c, mask: m, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: !m });
+        P.layers.push(L);
+      });
+      busy(false); startEditor(); hint('写真をタップして選ぶと、動かしたり直したりできます');
+    },
+  }, { light: true });
+};
+
+/* ---------- 6. シール ---------- */
+const SEAL_DRAW = {
+  heart: (x, s, c) => { x.fillStyle = c; shapePath(x, 'heart', s, s); x.fill(); },
+  star: (x, s, c) => { x.fillStyle = c; shapePath(x, 'star', s, s); x.fill(); },
+  kira: (x, s, c) => { const k = (cx0, cy0, r) => { x.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? r * 0.16 : r; x.lineTo(cx0 + Math.cos(a - Math.PI / 2) * rr, cy0 + Math.sin(a - Math.PI / 2) * rr); } x.closePath(); x.fill(); }; x.fillStyle = c; k(s * 0.42, s * 0.5, s * 0.38); k(s * 0.78, s * 0.24, s * 0.16); k(s * 0.8, s * 0.78, s * 0.12); },
+  ribbon: (x, s, c) => { x.fillStyle = c; const m = s / 2; x.beginPath(); x.moveTo(m, m); x.bezierCurveTo(s * 0.3, s * 0.1, s * 0.02, s * 0.2, s * 0.08, m); x.bezierCurveTo(s * 0.02, s * 0.8, s * 0.3, s * 0.9, m, m); x.bezierCurveTo(s * 0.7, s * 0.1, s * 0.98, s * 0.2, s * 0.92, m); x.bezierCurveTo(s * 0.98, s * 0.8, s * 0.7, s * 0.9, m, m); x.fill(); x.beginPath(); x.moveTo(s * 0.45, s * 0.55); x.lineTo(s * 0.3, s * 0.95); x.lineTo(s * 0.4, s * 0.9); x.lineTo(s * 0.47, s * 0.98); x.lineTo(s * 0.5, s * 0.6); x.lineTo(s * 0.53, s * 0.98); x.lineTo(s * 0.6, s * 0.9); x.lineTo(s * 0.7, s * 0.95); x.lineTo(s * 0.55, s * 0.55); x.fill(); x.fillStyle = 'rgba(0,0,0,.15)'; x.beginPath(); x.arc(m, m, s * 0.08, 0, 7); x.fill(); },
+  crown: (x, s, c) => { x.fillStyle = c; x.beginPath(); x.moveTo(s * 0.1, s * 0.8); x.lineTo(s * 0.06, s * 0.3); x.lineTo(s * 0.3, s * 0.52); x.lineTo(s * 0.5, s * 0.18); x.lineTo(s * 0.7, s * 0.52); x.lineTo(s * 0.94, s * 0.3); x.lineTo(s * 0.9, s * 0.8); x.closePath(); x.fill(); x.fillStyle = '#fff'; [[0.06, 0.3], [0.5, 0.18], [0.94, 0.3]].forEach(([a, b]) => { x.beginPath(); x.arc(a * s, b * s, s * 0.05, 0, 7); x.fill(); }); },
+  note: (x, s, c) => { x.fillStyle = c; x.strokeStyle = c; x.lineWidth = s * 0.06; x.beginPath(); x.ellipse(s * 0.3, s * 0.75, s * 0.14, s * 0.1, -0.4, 0, 7); x.fill(); x.beginPath(); x.ellipse(s * 0.72, s * 0.65, s * 0.14, s * 0.1, -0.4, 0, 7); x.fill(); x.beginPath(); x.moveTo(s * 0.42, s * 0.72); x.lineTo(s * 0.42, s * 0.2); x.lineTo(s * 0.84, s * 0.1); x.lineTo(s * 0.84, s * 0.62); x.stroke(); x.lineWidth = s * 0.1; x.beginPath(); x.moveTo(s * 0.42, s * 0.24); x.lineTo(s * 0.84, s * 0.14); x.stroke(); },
+  flower: (x, s, c) => { x.fillStyle = c; for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 - Math.PI / 2; x.beginPath(); x.arc(s / 2 + Math.cos(a) * s * 0.24, s / 2 + Math.sin(a) * s * 0.24, s * 0.2, 0, 7); x.fill(); } x.fillStyle = '#ffd36e'; x.beginPath(); x.arc(s / 2, s / 2, s * 0.14, 0, 7); x.fill(); },
+  cloud: (x, s, c) => { x.fillStyle = c; [[0.3, 0.6, 0.18], [0.5, 0.45, 0.24], [0.7, 0.58, 0.18], [0.5, 0.65, 0.18]].forEach(([a, b, r]) => { x.beginPath(); x.arc(a * s, b * s, r * s, 0, 7); x.fill(); }); },
+  drop: (x, s, c) => { x.fillStyle = c; x.beginPath(); x.moveTo(s * 0.5, s * 0.08); x.bezierCurveTo(s * 0.5, s * 0.3, s * 0.2, s * 0.5, s * 0.2, s * 0.66); x.arc(s * 0.5, s * 0.66, s * 0.3, Math.PI, 0, true); x.bezierCurveTo(s * 0.8, s * 0.5, s * 0.5, s * 0.3, s * 0.5, s * 0.08); x.fill(); x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(s * 0.38, s * 0.66, s * 0.05, s * 0.1, 0.3, 0, 7); x.fill(); },
+  anger: (x, s, c) => { x.strokeStyle = c; x.lineWidth = s * 0.1; x.lineCap = 'round'; for (let i = 0; i < 4; i++) { x.save(); x.translate(s / 2, s / 2); x.rotate(i * Math.PI / 2); x.beginPath(); x.moveTo(s * 0.08, s * 0.38); x.quadraticCurveTo(s * 0.1, s * 0.12, s * 0.36, s * 0.1); x.stroke(); x.restore(); } },
+  ears: (x, s, c) => { x.fillStyle = c; [[0.22, -1], [0.78, 1]].forEach(([a, d]) => { x.beginPath(); x.moveTo(a * s - s * 0.18, s * 0.75); x.lineTo(a * s + d * s * 0.04, s * 0.15); x.lineTo(a * s + s * 0.18, s * 0.75); x.closePath(); x.fill(); }); x.fillStyle = '#ffb6d5'; [[0.22, -1], [0.78, 1]].forEach(([a, d]) => { x.beginPath(); x.moveTo(a * s - s * 0.09, s * 0.7); x.lineTo(a * s + d * s * 0.03, s * 0.32); x.lineTo(a * s + s * 0.09, s * 0.7); x.closePath(); x.fill(); }); },
+  arrow: (x, s, c) => { x.fillStyle = c; x.beginPath(); x.moveTo(s * 0.06, s * 0.4); x.lineTo(s * 0.6, s * 0.4); x.lineTo(s * 0.6, s * 0.2); x.lineTo(s * 0.95, s * 0.5); x.lineTo(s * 0.6, s * 0.8); x.lineTo(s * 0.6, s * 0.6); x.lineTo(s * 0.06, s * 0.6); x.closePath(); x.fill(); },
+  lines: (x, s, c) => { x.strokeStyle = c; x.lineCap = 'round'; for (let i = 0; i < 9; i++) { const a = -Math.PI * 0.85 + i * Math.PI * 0.7 / 8; x.lineWidth = s * (i % 2 ? 0.03 : 0.05); x.beginPath(); x.moveTo(s / 2 + Math.cos(a) * s * 0.25, s * 0.9 + Math.sin(a) * s * 0.25); x.lineTo(s / 2 + Math.cos(a) * s * 0.48, s * 0.9 + Math.sin(a) * s * 0.48); x.stroke(); } },
+};
+const SEALS = [['heart', 'ハート'], ['star', 'ほし'], ['kira', 'キラキラ'], ['ribbon', 'リボン'], ['crown', '王冠'], ['note', '音符'], ['flower', 'お花'], ['cloud', 'くも'], ['drop', 'しずく'], ['anger', 'おこ'], ['ears', 'ねこ耳'], ['arrow', 'やじるし'], ['lines', 'ぱっ']];
+const EMOJI = '😀😂🥰😍😎🥺😭😡🤔😴🤩😇💖💕✨⭐️🌟🔥🎉🎀👑🌸🌈☀️🌙☁️❄️🍓🍰🍩☕️🐱🐶🐰🐻🦄💐🎵💡💯👍✌️🙏👀💬💤💦❗️❓'.match(/\p{Extended_Pictographic}\uFE0F?|❗️|❓/gu);
+const sealCanvas = (kind, col, outline) => {
+  const s = 400, c = mk(s, s), x = c.getContext('2d');
+  if (kind.startsWith('e:')) { x.font = `${s * 0.8}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(kind.slice(2), s / 2, s * 0.54); }
+  else SEAL_DRAW[kind](x, s, col);
+  if (!outline) return c;
+  const o = mk(s, s), ox = o.getContext('2d'), sil = copyCanvas(c), sx = sil.getContext('2d'); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#fff'; sx.fillRect(0, 0, s, s);
+  ox.scale(0.88, 0.88); ox.translate(s * 0.068, s * 0.068); for (let a = 0; a < 24; a++) ox.drawImage(sil, Math.cos(a / 24 * 6.283) * 14, Math.sin(a / 24 * 6.283) * 14); ox.drawImage(c, 0, 0); return o;
+};
+const addImageLayer = (c, name, size = 0.3) => {
+  const L = { id: uid(), t: 'img', png: true, name, x: P.w / 2, y: P.h / 2, s: Math.min(P.w, P.h) * size / Math.max(c.width, c.height), r: 0, fx: 1, fy: 1, op: 1, blend: 'source-over', vis: true, iw: c.width, ih: c.height, img: null, edit: null, mask: null, adj: { ...ADJ0 } };
+  RT.set(L.id, { src: c, mask: null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: true });
+  P.layers.push(L); S.sel = L.id; setMode('move', true); paint(); commit(); return L;
+};
+let sealTab = 'cute', sealCol = '#ff8fb0', sealOut = true, sealUrls = [];
+const sealSheet = async () => {
+  const mine = sealTab === 'mine' ? await DB.all('seals') : [];
+  sealUrls.forEach(u => URL.revokeObjectURL(u)); sealUrls = mine.map(m => URL.createObjectURL(m.blob));
+  const grid = sealTab === 'cute' ? SEALS.map(([k, n]) => `<button class="stk" data-a="put" data-v="${k}"><img src="${sealCanvas(k, sealCol, sealOut).toDataURL()}" alt="${n}"></button>`).join('')
+    : sealTab === 'emoji' ? EMOJI.map(e => `<button class="stk emo" data-a="put" data-v="e:${e}">${e}</button>`).join('')
+    : mine.length ? mine.map((m, i) => `<button class="stk" data-a="mine" data-v="${i}"><img src="${sealUrls[i]}" alt=""></button>`).join('') : '';
+  const html = `<div class="sh">シール</div><div class="hs">${chips('tab', [['cute', 'かわいい'], ['emoji', '絵文字'], ['mine', 'マイシール']], sealTab)}</div>
+    ${sealTab === 'cute' ? `<div class="row" style="margin:8px 0">${swatches('col', sealCol)}</div>` : ''}
+    ${sealTab !== 'mine' ? `<div class="hs" style="margin-bottom:8px">${chips('out', [['1', '白ふちあり'], ['0', 'ふちなし']], sealOut ? '1' : '0')}</div>` : ''}
+    <div class="stkgrid seals">${grid}</div>
+    ${sealTab === 'mine' ? `<p class="note">${mine.length ? 'タップで貼ります。長押しで消せます。' : 'まだありません。'}描いた絵や切り抜いた写真をえらんで、「動かす」→「シールに保存」で、ここに入ります。</p>` : ''}`;
+  openSheet(html, {
+    tab: v => { sealTab = v; sealSheet(); }, col: v => { sealCol = v; sealSheet(); }, out: v => { sealOut = v === '1'; sealSheet(); },
+    put: v => { closeSheet(); addImageLayer(sealCanvas(v, sealCol, sealOut), 'シール', 0.25); hint('指で動かし、2本指で大きさと向きを変えます'); },
+    mine: async v => { const m = mine[+v]; closeSheet(); addImageLayer(await blobToCanvas(m.blob), 'シール', 0.3); },
+  }, { light: true });
+  // 長押しで消す
+  sheetIn.querySelectorAll('[data-a=mine]').forEach(b => { let t; b.addEventListener('pointerdown', () => { t = setTimeout(async () => { t = 0; if (await confirmAsk('このシールを消しますか?', '消す')) { await DB.del('seals', mine[+b.dataset.v].id); sealSheet(); } }, 650); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => b.addEventListener(e, () => clearTimeout(t))); });
+};
+const saveSeal = async L => {   // えらんだレイヤーを、まわりの透明をけずってマイシールに
+  const f = finOf(L); if (!f) return;
+  const d = f.getContext('2d').getImageData(0, 0, f.width, f.height).data; let x0 = f.width, y0 = f.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) if (d[(y * f.width + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return toast('何も写っていません');
+  const k = Math.min(1, 800 / Math.max(x1 - x0 + 1, y1 - y0 + 1)), c = mk((x1 - x0 + 1) * k, (y1 - y0 + 1) * k); c.getContext('2d').drawImage(f, x0, y0, x1 - x0 + 1, y1 - y0 + 1, 0, 0, c.width, c.height);
+  await DB.put('seals', { id: uid(), blob: await toBlob(c) }); toast('マイシールに保存しました。「文字」→「シール」から何度でも貼れます');
+};
+
+/* ---------- 7. 吹き出し ---------- */
+const BUBBLES = { bubble: 1, think: 1, shout: 1, box: 1 };
+const TAILS = [['bl', '左下'], ['br', '右下'], ['tl', '左上'], ['tr', '右上'], ['none', 'なし']];
+const bubblePad = L => BUBBLES[L.style] ? { w: L.size * (L.style === 'shout' ? 2.4 : 1.4), h: L.size * (L.style === 'shout' ? 2.0 : 1.2) } : null;
+const drawBubble = (x, L, b) => {
+  const pd = bubblePad(L), w = b.w + pd.w, h = b.h + pd.h, lw = Math.max(2, L.size * 0.09), tail = L.tail || 'bl';
+  x.save(); x.fillStyle = L.sub; x.strokeStyle = '#2b2a33'; x.lineWidth = lw; x.lineJoin = 'round';
+  const tx = tail[1] === 'l' ? -w * 0.22 : w * 0.22, ty = tail[0] === 'b' ? h / 2 : -h / 2, dir = tail[0] === 'b' ? 1 : -1, sx = tail[1] === 'l' ? -1 : 1;
+  const tailPath = () => { x.moveTo(tx - w * 0.07, ty - dir * lw); x.lineTo(tx + sx * w * 0.02 - sx * w * 0.16, ty + dir * h * 0.42); x.lineTo(tx + w * 0.07, ty - dir * lw); };
+  if (L.style === 'think') {
+    x.beginPath(); const n = 12; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, r = Math.min(w, h) * 0.2; x.moveTo(Math.cos(a) * w / 2 + r, Math.sin(a) * h / 2); x.arc(Math.cos(a) * w / 2 * 0.86, Math.sin(a) * h / 2 * 0.86, r, 0, 7); } x.stroke(); x.fill();
+    x.beginPath(); x.ellipse(0, 0, w / 2 * 0.92, h / 2 * 0.92, 0, 0, 7); x.fill();
+    if (tail !== 'none') [[0.62, 0.11], [0.85, 0.07]].forEach(([k, r]) => { x.beginPath(); x.arc(tx * (1 + k * 0.6), ty + dir * h * k * 0.5, Math.min(w, h) * r, 0, 7); x.fill(); x.stroke(); });
+  } else if (L.style === 'shout') {
+    x.beginPath(); const n = 18; for (let i = 0; i < n * 2; i++) { const a = i / (n * 2) * Math.PI * 2, k = i % 2 ? 0.78 : 1.02 + (i % 4 === 0 ? 0.1 : 0); x.lineTo(Math.cos(a) * w / 2 * k, Math.sin(a) * h / 2 * k); } x.closePath(); x.fill(); x.stroke();
+  } else {
+    x.beginPath();
+    if (L.style === 'box') x.rect(-w / 2, -h / 2, w, h); else x.ellipse(0, 0, w / 2, h / 2, 0, 0, 7);
+    x.stroke();
+    if (tail !== 'none' && L.style === 'bubble') { x.beginPath(); tailPath(); x.closePath(); x.fill(); x.stroke(); }
+    x.beginPath(); if (L.style === 'box') x.rect(-w / 2, -h / 2, w, h); else x.ellipse(0, 0, w / 2, h / 2, 0, 0, 7); x.fill();
+  }
+  x.restore();
+};
+const bubbleSheet = () => textSheet(null, { style: 'bubble', color: '#2b2a33', sub: '#ffffff', tail: 'bl', text: '', size: Math.round(Math.min(P.w, P.h) * 0.06), y: P.h * 0.3 });
+
+/* ---------- 8. イラスト風 ---------- */
+const ARTS = [['anime', 'アニメ風'], ['water', '水彩画風'], ['pencil', 'えんぴつ画'], ['line', 'ぬりえ線画'], ['dot', 'ドット絵'], ['pop', 'ポップ'], ['orig', '元にもどす']];
+const lumArr = d => { const n = d.length / 4, o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; return o; };
+const sobel = (l, w, h) => { const o = new Float32Array(w * h); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, gx = l[i - w + 1] + 2 * l[i + 1] + l[i + w + 1] - l[i - w - 1] - 2 * l[i - 1] - l[i + w - 1], gy = l[i + w - 1] + 2 * l[i + w] + l[i + w + 1] - l[i - w - 1] - 2 * l[i - w] - l[i - w + 1]; o[i] = Math.hypot(gx, gy); } return o; };
+const paper = (x, w, h, a) => { const n = noiseLayer(w, h, Math.max(8, w / 3 | 0), 5); x.save(); x.globalAlpha = a; x.globalCompositeOperation = 'multiply'; const t = mk(w, h), tx = t.getContext('2d'); tx.fillStyle = '#ece6da'; tx.fillRect(0, 0, w, h); tx.globalCompositeOperation = 'destination-out'; tx.drawImage(n, 0, 0); x.drawImage(t, 0, 0); x.restore(); };
+const artify = (src, kind) => {
+  const k = Math.min(1, 1200 / Math.max(src.width, src.height)), w = Math.round(src.width * k), h = Math.round(src.height * k);
+  let c = scaled(src, w, h); const x = () => c.getContext('2d');
+  if (kind === 'anime' || kind === 'water' || kind === 'pop') {
+    const sm = blurCanvas(c, kind === 'water' ? 0.05 : 0.025), d0 = c.getContext('2d').getImageData(0, 0, w, h).data, D = sm.getContext('2d').getImageData(0, 0, w, h), d = D.data;
+    const lv = kind === 'pop' ? 4 : kind === 'anime' ? 7 : 9, st = 255 / (lv - 1), sat = kind === 'pop' ? 1.8 : kind === 'anime' ? 1.3 : 1.1;
+    for (let i = 0; i < w * h; i++) {
+      let r = (d[i * 4] + d0[i * 4]) / 2, g = (d[i * 4 + 1] + d0[i * 4 + 1]) / 2, b = (d[i * 4 + 2] + d0[i * 4 + 2]) / 2; const l = 0.3 * r + 0.59 * g + 0.11 * b;
+      r = l + (r - l) * sat; g = l + (g - l) * sat; b = l + (b - l) * sat;
+      if (kind !== 'water') { r = Math.round(r / st) * st; g = Math.round(g / st) * st; b = Math.round(b / st) * st; } else { r = r * 0.9 + 26; g = g * 0.9 + 24; b = b * 0.9 + 22; }
+      d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = d0[i * 4 + 3];
+    }
+    c = mk(w, h); x().putImageData(D, 0, 0);
+    const e = sobel(lumArr(blurCanvas(scaled(src, w, h), 0.01).getContext('2d').getImageData(0, 0, w, h).data), w, h), L = x().getImageData(0, 0, w, h), ld = L.data, th = kind === 'water' ? 70 : 90;
+    for (let i = 0; i < w * h; i++) { const v = clamp((e[i] - th) / 120, 0, 1) * (kind === 'water' ? 0.35 : 0.85); ld[i * 4] *= 1 - v; ld[i * 4 + 1] *= 1 - v; ld[i * 4 + 2] *= 1 - v; }
+    x().putImageData(L, 0, 0);
+    if (kind === 'water') { const bl = blurCanvas(c, 0.012); x().globalAlpha = 0.5; x().drawImage(bl, 0, 0); x().globalAlpha = 1; paper(x(), w, h, 0.5); }
+  } else if (kind === 'pencil' || kind === 'line') {
+    const D = x().getImageData(0, 0, w, h), d = D.data, g = lumArr(d), inv = mk(w, h), iv = inv.getContext('2d'), ID = iv.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { ID.data[i * 4] = ID.data[i * 4 + 1] = ID.data[i * 4 + 2] = 255 - g[i]; ID.data[i * 4 + 3] = 255; }
+    iv.putImageData(ID, 0, 0); const bd = blurCanvas(inv, kind === 'line' ? 0.012 : 0.03).getContext('2d').getImageData(0, 0, w, h).data;
+    for (let i = 0; i < w * h; i++) {
+      let v = Math.min(255, g[i] * 255 / Math.max(1, 255 - bd[i * 4]));   // 覆い焼き → えんぴつの線
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+    }
+    if (kind === 'line') {   // ぬりえ: 暗い面はぬらずに、ふちだけを線にする(DoG)
+      const gc = mk(w, h), gx = gc.getContext('2d'), GD = gx.createImageData(w, h); for (let i = 0; i < w * h; i++) { GD.data[i * 4] = GD.data[i * 4 + 1] = GD.data[i * 4 + 2] = g[i]; GD.data[i * 4 + 3] = 255; } gx.putImageData(GD, 0, 0);
+      const a1 = lumArr(blurCanvas(gc, 0.004).getContext('2d').getImageData(0, 0, w, h).data), a2 = lumArr(blurCanvas(gc, 0.02).getContext('2d').getImageData(0, 0, w, h).data);
+      for (let i = 0; i < w * h; i++) { const v = 255 - clamp((a2[i] - a1[i] - 2.5) * 20, 0, 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; }
+    }
+    x().putImageData(D, 0, 0); if (kind === 'pencil') paper(x(), w, h, 0.6);
+  } else if (kind === 'dot') {
+    const cell = Math.max(3, Math.round(Math.max(w, h) / 72)), sw = Math.ceil(w / cell), sh = Math.ceil(h / cell), sm = scaled(c, sw, sh), D = sm.getContext('2d').getImageData(0, 0, sw, sh), d = D.data;
+    for (let i = 0; i < d.length; i += 4) { d[i] = Math.round(d[i] / 51) * 51; d[i + 1] = Math.round(d[i + 1] / 51) * 51; d[i + 2] = Math.round(d[i + 2] / 51) * 51; }
+    sm.getContext('2d').putImageData(D, 0, 0); c = mk(w, h); x().imageSmoothingEnabled = false; x().drawImage(sm, 0, 0, sw * cell, sh * cell);
+  }
+  const out = mk(src.width, src.height), ox = out.getContext('2d'); ox.imageSmoothingEnabled = kind !== 'dot'; ox.imageSmoothingQuality = 'high'; ox.drawImage(c, 0, 0, src.width, src.height);
+  return out;
+};
+MORE_SUB.art = L => {
+  const rt = RT.get(L.id), base = rt.src; let cur = 'orig';
+  const html = () => `<div class="sh">イラスト風</div><div class="hs">${chips('ar', ARTS, cur)}</div><p class="note">写真を絵のようにします。「ぬりえ線画」は線だけになるので、「描く」でぬり絵が楽しめます。</p><button class="btn" data-a="ok">できた</button>`;
+  openSheet(html(), {
+    ar: v => { cur = v; busy(true, '絵にしています…'); setTimeout(() => { rt.src = v === 'orig' ? base : artify(base, v); rt.srcSaved = false; touch(L, true); paint(); busy(false); refill(html()); }, 30); },
+    ok: () => closeSheet(),
+  }, { light: true, onClose: () => { if (cur !== 'orig') commit(); } });
+};
+
+$('#colBtn').onclick = collageStart;
+$('#idBtn').onclick = () => toast('証明写真はもうすぐ使えるようになります');

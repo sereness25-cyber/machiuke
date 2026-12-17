@@ -143,3 +143,10 @@ textarea{min-height:70px;resize:none}
 .hue{display:flex;align-items:center;gap:5px;justify-content:center;height:32px;border-radius:16px;border:1px solid var(--line);background:#fff;font-size:12px}
 .hue i{width:12px;height:12px;border-radius:50%}
 .hue.on{border-color:var(--accent);background:var(--accent2);font-weight:700}
+.minis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.minis .bigbtn{height:44px;font-size:14px}
+.chip.lay{padding:0 6px;height:56px}
+.chip.lay img{height:44px;display:block;border-radius:4px}
+.seals .stk{background:#fff;padding:6px}
+.seals .stk img{aspect-ratio:1}
+.stk.emo{font-size:34px;line-height:1;aspect-ratio:1;justify-content:center;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
