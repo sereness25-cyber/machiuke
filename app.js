@@ -1283,13 +1283,14 @@ const stickerSheet = async () => {
     <div class="lab">ふち</div><div class="hs">${chips('edge', EDGES, stkEdge)}</div>
     <div class="lab">影</div><div class="hs">${chips('shadow', SHADOWS, stkShadow)}</div>
     <div class="row" style="margin-top:10px">${imgs.length && !cut ? '<button class="chip" data-a="cut">✂︎ 人だけ切り抜く</button>' : ''}<button class="chip" data-a="txt">Aa 文字を入れる</button></div>
-    <button class="btn" data-a="add">スタンプ帳に追加</button>
+    <button class="btn" data-a="add">スタンプ帳に追加</button><button class="btn sub" data-a="anim">動くスタンプにする</button>
     <p class="note">いま ${n0} 個。LINEスタンプは 8・16・24・32・40 個のどれかで申請できます。</p>`;
   openSheet(html(), {
     edge: v => { stkEdge = v; cv0 = renderSticker(v); refill(html()); },
     shadow: v => { stkShadow = v; cv0 = renderSticker(stkEdge, v); refill(html()); },
     cut: () => { closeSheet(); const L = needImg(); if (L) { setMode('cut', true); personCut(L); } },
     txt: () => { closeSheet(); setMode('text', true); textSheet(null); },
+    anim: () => animSheet(cv0),
     add: async () => {
       if (n0 >= 40) return toast('スタンプ帳は40個までです');
       await DB.put('stickers', { id: uid(), order: Date.now(), blob: await toBlob(cv0), main: n0 === 0 });

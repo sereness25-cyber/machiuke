@@ -488,7 +488,6 @@ MORE_SUB.art = L => {
 };
 
 $('#colBtn').onclick = collageStart;
-$('#idBtn').onclick = () => toast('証明写真はもうすぐ使えるようになります');
 
 /* ---------- 9. 定規(まっすぐな線・形) ---------- */
 const RSHAPES = [['line', '直線'], ['arrow', '矢印'], ['rect', '四角'], ['ellipse', '丸'], ['tri', '三角']];
@@ -604,4 +603,140 @@ const penEditor = c0 => {
   openSheet(html(), h, { light: true });
   // 作りかけ: 保存ボタンを押すまでは一覧に残さない
   if (!editing) { const orig = h.save; h.save = () => { c.saved = true; orig(); }; sheetClose = () => { if (!c.saved) { S.customs = S.customs.filter(x => x.id !== c.id); } }; }
+};
+
+/* ---------- 12. 証明写真 ---------- */
+const IDS = [['rireki', '履歴書 30×40', 30, 40, 0.66, 0.11], ['pass', 'パスポート 35×45', 35, 45, 0.76, 0.09], ['mynum', 'マイナンバー 35×45', 35, 45, 0.72, 0.1], ['menkyo', '運転免許 24×30', 24, 30, 0.68, 0.11], ['visa', 'アメリカビザ 51×51', 51, 51, 0.6, 0.12]];
+const IDBG = [['orig', 'そのまま'], ['#ffffff', '白'], ['#dfe9f5', '水色'], ['#c9ccd2', 'グレー']];
+const mm2px = mm => Math.round(mm / 25.4 * 300);   // 300dpi
+const idStart = async () => {
+  const fs = await pickFiles(false); if (!fs.length) return;
+  busy(true, '顔を探しています…<br>(はじめては少し時間がかかります)');
+  let src, face, fg = null;
+  try {
+    const r = await importBlob(fs[0]); if (!r) { busy(false); return toast('写真を読みこめませんでした'); }
+    src = r.c;
+    const fl = await getFace(), k = Math.min(1, 1024 / Math.max(src.width, src.height)), sm = scaled(src, src.width * k, src.height * k), res = fl.detect(sm);
+    if (!res.faceLandmarks || !res.faceLandmarks.length) { busy(false); return toast('顔が見つかりませんでした。正面を向いた写真でためしてください'); }
+    const lm = res.faceLandmarks.sort((a, b) => Math.abs(b[234].x - b[454].x) - Math.abs(a[234].x - a[454].x))[0], W = src.width, H = src.height;
+    const top = lm[10].y * H, chin = lm[152].y * H;
+    face = { cx: (lm[234].x + lm[454].x) / 2 * W, chin, crown: chin - (chin - top) * 1.42, roll: Math.atan2((lm[263].y - lm[33].y) * H, (lm[263].x - lm[33].x) * W) };
+  } catch (e) { console.error(e); busy(false); return toast('うまく動きませんでした。もう一度ためしてください'); }
+  busy(false);
+  const o = { kind: 'pass', bg: 'orig', zoom: 0, dy: 0, dx: 0, bright: 0 };
+  const one = () => {   // 1枚分の証明写真
+    const [, , wmm, hmm, ratio, topm] = IDS.find(x => x[0] === o.kind), w = mm2px(wmm), h = mm2px(hmm), c = mk(w, h), x = c.getContext('2d');
+    const headH = face.chin - face.crown, s = h * ratio * (1 + o.zoom / 100) / headH;
+    x.fillStyle = o.bg === 'orig' ? '#fff' : o.bg; x.fillRect(0, 0, w, h);
+    x.save(); x.translate(w / 2 + o.dx / 100 * w, h * topm + headH * s / 2 + o.dy / 100 * h); x.rotate(-face.roll); x.scale(s, s); x.translate(-face.cx, -(face.crown + headH / 2));
+    if (o.bright) x.filter = `brightness(${1 + o.bright / 100})`;
+    x.drawImage(o.bg === 'orig' || !fg ? src : fg, 0, 0); x.restore();
+    return c;
+  };
+  const sheetL = () => {   // L判(89×127)にならべる
+    const one1 = one(), W = mm2px(89), H = mm2px(127), g = mm2px(3), c = mk(W, H), x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    const cols = Math.max(1, Math.floor((W - g) / (one1.width + g))), rows = Math.max(1, Math.floor((H - g) / (one1.height + g))), ox = (W - cols * one1.width - (cols - 1) * g) / 2, oy = (H - rows * one1.height - (rows - 1) * g) / 2;
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const px = ox + q * (one1.width + g), py = oy + r * (one1.height + g); x.drawImage(one1, px, py); x.strokeStyle = '#ccc'; x.lineWidth = 1; x.strokeRect(px - 0.5, py - 0.5, one1.width + 1, one1.height + 1); }
+    x.fillStyle = '#999'; x.font = `${mm2px(2.2)}px sans-serif`; x.textAlign = 'center'; x.fillText(`${IDS.find(v => v[0] === o.kind)[1]} × ${rows * cols}枚(L判で印刷)`, W / 2, H - mm2px(1.5));
+    return { c, n: rows * cols };
+  };
+  const html = () => `<div class="sh">証明写真</div>
+    <div class="idprev"><img src="${one().toDataURL('image/jpeg', 0.9)}" alt=""></div>
+    <div class="lab">サイズ</div><div class="hs">${chips('kind', IDS.map(v => [v[0], v[1]]), o.kind)}</div>
+    <div class="lab">背景</div><div class="hs">${chips('bg', IDBG, o.bg)}</div>
+    ${slider('zoom', '大きさ', o.zoom, -30, 30)}${slider('dy', '上下', o.dy, -20, 20)}${slider('dx', '左右', o.dx, -20, 20)}${slider('bright', '明るさ', o.bright, -30, 40)}
+    <button class="btn" data-a="sheet">L判にならべて保存(コンビニ印刷用)</button><button class="btn sub" data-a="one">1枚だけ保存</button>
+    <p class="note">顔の大きさは自動で合わせています。提出先の決まり(帽子・正面・無背景など)も確かめてください。</p>`;
+  let t; const re = () => { clearTimeout(t); t = setTimeout(() => { const im = sheetIn.querySelector('.idprev img'); if (im) im.src = one().toDataURL('image/jpeg', 0.9); }, 60); };
+  const h = {
+    kind: v => { o.kind = v; refill(html()); },
+    bg: async v => {
+      if (v !== 'orig' && !fg) {
+        busy(true, '背景を見つけています…');
+        try { const L = { id: 'idtmp', iw: src.width, ih: src.height }; RT.set(L.id, { src }); const m = await personMask(L); RT.delete(L.id); if (m) { fg = copyCanvas(src); const fx = fg.getContext('2d'); fx.globalCompositeOperation = 'destination-in'; fx.drawImage(m, 0, 0); } } catch (e) { console.error(e); }
+        busy(false); if (!fg) return toast('人をうまく切り抜けませんでした');
+      }
+      o.bg = v; refill(html());
+    },
+    sheet: async () => { busy(true, 'つくっています…'); const { c, n } = sheetL(); const f = new File([await toBlob(c, 'image/jpeg', 0.95)], `id-photo-L-${n}.jpg`, { type: 'image/jpeg' }); busy(false); await shareOrDownload([f], '「画像を保存」で写真に入ります。コンビニのL判プリントで、そのままの大きさで印刷できます'); },
+    one: async () => { const f = new File([await toBlob(one(), 'image/jpeg', 0.95)], 'id-photo.jpg', { type: 'image/jpeg' }); await shareOrDownload([f], '「画像を保存」で写真に入ります'); },
+  };
+  ['zoom', 'dy', 'dx', 'bright'].forEach(k => { h[k] = v => { o[k] = +v; re(); }; });
+  openSheet(html(), h, { light: true });
+};
+$('#idBtn').onclick = idStart;
+
+/* ---------- 13. 動くスタンプ(APNG) ---------- */
+const ANIMS = [['bounce', 'ぴょんぴょん'], ['swing', 'ゆらゆら'], ['pulse', 'どきどき'], ['shake', 'ぶるぶる'], ['spin', 'くるっ'], ['pop', 'ぽんっ'], ['kira', 'キラキラ']];
+const AW = 320, AH = 270, AF = 12;
+const animFrames = (base, kind) => {
+  const s = Math.min(AW / base.width, AH / base.height) * 0.8, bw = base.width * s, bh = base.height * s, out = [];
+  for (let f = 0; f < AF; f++) {
+    const t = f / AF, c = mk(AW, AH), x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    let tx = 0, ty = 0, rot = 0, sx = 1, sy = 1, alpha = 1, pivotY = 0;
+    if (kind === 'bounce') { const u = Math.abs(Math.sin(Math.PI * t * 2)); ty = -u * AH * 0.1; if (u < 0.15) { sy = 0.92; sx = 1.06; } pivotY = bh / 2; }
+    if (kind === 'swing') { rot = Math.sin(t * Math.PI * 2) * 0.16; pivotY = bh / 2; }
+    if (kind === 'pulse') { const u = Math.max(0, Math.sin(t * Math.PI * 4)); sx = sy = 1 + u * 0.09; }
+    if (kind === 'shake') { tx = Math.sin(t * Math.PI * 8) * 7; rot = Math.sin(t * Math.PI * 8 + 1) * 0.03; }
+    if (kind === 'spin') { rot = t * Math.PI * 2; sx = sy = 0.9; }
+    if (kind === 'pop') { const u = Math.min(1, t * 3), e = u - 1; sx = sy = Math.max(0.01, 1 + 2.70158 * e * e * e + 1.70158 * e * e); alpha = Math.min(1, t * 4); }
+    x.save(); x.globalAlpha = alpha; x.translate(AW / 2 + tx, AH / 2 + ty + pivotY); x.rotate(rot); x.scale(sx, sy); x.drawImage(base, -bw / 2, -bh / 2 - pivotY, bw, bh); x.restore();
+    if (kind === 'kira') {
+      x.drawImage(base, (AW - bw) / 2, (AH - bh) / 2, bw, bh);
+      [[0.15, 0.2, 0], [0.85, 0.25, 0.33], [0.8, 0.8, 0.66], [0.2, 0.75, 0.5], [0.5, 0.08, 0.16]].forEach(([px, py, ph]) => { const a = Math.max(0, Math.sin((t + ph) * Math.PI * 2)); if (a < 0.05) return; x.save(); x.globalAlpha = a; x.translate(px * AW, py * AH); x.scale(a, a); x.fillStyle = '#ffd94a'; x.shadowColor = '#fff6a0'; x.shadowBlur = 8; x.beginPath(); for (let i = 0; i < 8; i++) { const an = i * Math.PI / 4, rr = i % 2 ? 3 : 16; x.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); } x.fill(); x.restore(); });
+    }
+    out.push(c);
+  }
+  return out;
+};
+// APNG をつくる: PNG の画像データを、コマ情報(fcTL)をつけてならべる
+const pngChunks = u8 => { const v = new DataView(u8.buffer, u8.byteOffset), out = []; let p = 8; while (p < u8.length) { const len = v.getUint32(p), type = String.fromCharCode(...u8.subarray(p + 4, p + 8)); out.push({ type, data: u8.subarray(p + 8, p + 8 + len) }); p += 12 + len; } return out; };
+const chunk = (type, data) => { const b = new Uint8Array(12 + data.length), v = new DataView(b.buffer); v.setUint32(0, data.length); for (let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i); b.set(data, 8); v.setUint32(8 + data.length, crc32(b.subarray(4, 8 + data.length))); return b; };
+const makeAPNG = async (frames, fps, plays) => {
+  // 2コマ目からは、前のコマと変わったところだけを入れる(ファイルが小さくなる)
+  const W = frames[0].width, H = frames[0].height, datas = frames.map(f => f.getContext('2d').getImageData(0, 0, W, H).data), rects = [];
+  frames.forEach((f, i) => {
+    if (!i) return rects.push([0, 0, W, H, f]);
+    const a = datas[i - 1], b = datas[i]; let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; if (a[k] !== b[k] || a[k + 1] !== b[k + 1] || a[k + 2] !== b[k + 2] || a[k + 3] !== b[k + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+    if (x1 < 0) { x0 = y0 = 0; x1 = y1 = 0; }
+    const c = mk(x1 - x0 + 1, y1 - y0 + 1); c.getContext('2d').drawImage(f, x0, y0, c.width, c.height, 0, 0, c.width, c.height); rects.push([x0, y0, c.width, c.height, c]);
+  });
+  const pngs = []; for (const r of rects) pngs.push(new Uint8Array(await (await toBlob(r[4])).arrayBuffer()));
+  const parts = [pngs[0].subarray(0, 8)], first = pngChunks(pngs[0]); let seq = 0;
+  parts.push(chunk('IHDR', first.find(c => c.type === 'IHDR').data));
+  const ac = new Uint8Array(8), av = new DataView(ac.buffer); av.setUint32(0, frames.length); av.setUint32(4, plays); parts.push(chunk('acTL', ac));
+  pngs.forEach((png, i) => {
+    const [rx, ry, rw, rh] = rects[i], fc = new Uint8Array(26), fv = new DataView(fc.buffer); fv.setUint32(0, seq++); fv.setUint32(4, rw); fv.setUint32(8, rh); fv.setUint32(12, rx); fv.setUint32(16, ry); fv.setUint16(20, 1); fv.setUint16(22, fps); fc[24] = 0; fc[25] = 0;
+    parts.push(chunk('fcTL', fc));
+    pngChunks(png).filter(c => c.type === 'IDAT').forEach(c => { if (i === 0) parts.push(chunk('IDAT', c.data)); else { const d = new Uint8Array(4 + c.data.length); new DataView(d.buffer).setUint32(0, seq++); d.set(c.data, 4); parts.push(chunk('fdAT', d)); } });
+  });
+  parts.push(chunk('IEND', new Uint8Array(0)));
+  return new Blob(parts, { type: 'image/png' });
+};
+let animTimer = 0;
+const animSheet = base => {
+  let kind = 'bounce', frames = animFrames(base, kind), urls = frames.map(f => f.toDataURL()), fi = 0;
+  const html = () => `<div class="sh">動くスタンプ</div><div class="stkprev"><img id="animImg" src="${urls[0]}" alt=""></div>
+    <div class="lab">うごき</div><div class="hs">${chips('k', ANIMS, kind)}</div>
+    <button class="btn" data-a="save">動くスタンプを保存(APNG)</button>
+    <p class="note">LINEの「アニメーションスタンプ」用(320×270・${AF}コマ・1秒を3回くり返し)。LINE Creators Market で、1つずつアップロードできます。</p>`;
+  clearInterval(animTimer); animTimer = setInterval(() => { const im = document.getElementById('animImg'); if (!im) return clearInterval(animTimer); fi = (fi + 1) % urls.length; im.src = urls[fi]; }, 1000 / AF);
+  openSheet(html(), {
+    k: v => { kind = v; frames = animFrames(base, v); urls = frames.map(f => f.toDataURL()); fi = 0; refill(html()); },
+    save: async () => {
+      busy(true, '動くスタンプをつくっています…');
+      // LINEは300KBまで: 大きいときは色の数をへらして小さくする
+      let blob = null;
+      for (const step of [1, 8, 14, 20, 28]) {
+        const fr = step === 1 ? frames : frames.map(f => { const c = copyCanvas(f), x = c.getContext('2d'), D = x.getImageData(0, 0, AW, AH), d = D.data; for (let i = 0; i < d.length; i += 4) { for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, Math.round(d[i + k] / step) * step); d[i + 3] = d[i + 3] < 24 ? 0 : d[i + 3] > 232 ? 255 : Math.round(d[i + 3] / 32) * 32; } x.putImageData(D, 0, 0); return c; });
+        blob = await makeAPNG(fr, AF, 3); if (blob.size <= 300 * 1024) break;
+      }
+      busy(false);
+      const big = blob.size > 300 * 1024;
+      await shareOrDownload([new File([blob], `anim-${kind}.png`, { type: 'image/png' })], '「ファイルに保存」でiPhoneに入ります');
+      if (big) toast(`大きさが ${Math.round(blob.size / 1024)}KB です。LINEは300KBまでなので、写真を小さめに切り抜くか、シンプルな絵にしてください`);
+    },
+  }, { light: true, onClose: () => clearInterval(animTimer) });
 };
