@@ -113,7 +113,7 @@ const applyAdj = (src, a) => {
 // 文字レイヤー: { id, t:'text', x, y, s, r, op, blend, vis, text, font, size, color, style, sub }
 let P = null;
 const RT = new Map();   // id -> { src, mask, out, fin, dirty, adjDirty, srcSaved, maskSaved }
-const S = { mode: 'move', sub: 'erase', sel: null, view: { s: 1, x: 0, y: 0 }, brush: { size: 60, hard: 50, str: 70, tol: 32, dalpha: 100, gap: 4 }, color: '#e8547f', pen: 'pen', stab: true, psize: { pencil: 4, mech: 2, cpencil: 6, charcoal: 16, chalk: 24, pen: 6, gpen: 8, maru: 4, ball: 3, magic: 14, fude: 18, sumi: 26, water: 40, oil: 30, air: 60, crayon: 18, smudge: 30, marker: 24, neon: 10, spray: 40, sparkle: 30, eraser: 24 }, recent: ['pencil', 'pen', 'gpen', 'fude', 'water'], clone: null, cloneSet: false, crop: null, cropAR: 'free', hist: [], hi: -1, preview: false };
+const S = { mode: 'move', sub: 'erase', sel: null, view: { s: 1, x: 0, y: 0 }, brush: { size: 60, hard: 50, str: 70, tol: 32, dalpha: 100, gap: 4 }, color: '#e8547f', pen: 'pen', stab: true, psize: { pencil4b: 6, milli: 3, kabura: 6, brushpen: 10, calli: 14, wet: 50, gouache: 30, flat: 30, tone: 40, white: 12, dash: 6, outline: 14, glitter: 30, rainbow: 16, dots: 10, hearts: 16, pencil: 4, mech: 2, cpencil: 6, charcoal: 16, chalk: 24, pen: 6, gpen: 8, maru: 4, ball: 3, magic: 14, fude: 18, sumi: 26, water: 40, oil: 30, air: 60, crayon: 18, smudge: 30, marker: 24, neon: 10, spray: 40, sparkle: 30, eraser: 24 }, recent: (() => { try { return JSON.parse(localStorage.getItem('shashin-recent') || '[]'); } catch { return []; } })(), clone: null, cloneSet: false, crop: null, cropAR: 'free', hist: [], hi: -1, preview: false };
 const layerOf = id => P && P.layers.find(l => l.id === id);
 const selL = () => layerOf(S.sel);
 
@@ -329,7 +329,7 @@ const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['hsl', '
 const BEAUTY_SUBS = [['auto', 'おまかせ盛り'], ['face', '顔を整える'], ['warp', 'ゆがみ'], ['heal', 'ニキビ消し'], ['dodge', '明るく']];
 const DRAW_SUBS = [['brush', 'ペン'], ['eraserD', '消しゴム'], ['ruler', '定規'], ['fill', 'ぬりつぶし'], ['pick', 'スポイト'], ['newDraw', '＋新しい紙'], ['clearD', '全部消す']];
 const DRAWS = ['brush', 'eraserD'];
-const PENS = [['pencil', 'えんぴつ'], ['mech', 'シャーペン'], ['cpencil', '色えんぴつ'], ['charcoal', '木炭'], ['chalk', 'パステル'], ['pen', 'ペン'], ['gpen', 'Gペン'], ['maru', '丸ペン'], ['ball', 'ボールペン'], ['magic', 'マジック'], ['fude', '筆'], ['sumi', '墨(かすれ)'], ['water', '水彩'], ['oil', '油絵'], ['air', 'エアブラシ'], ['crayon', 'クレヨン'], ['smudge', 'ぼかし指'], ['marker', 'マーカー'], ['neon', 'ネオン'], ['spray', 'スプレー'], ['sparkle', 'キラキラ']];
+const PENS = [['pencil', 'えんぴつ'], ['pencil4b', '濃いえんぴつ'], ['mech', 'シャーペン'], ['cpencil', '色えんぴつ'], ['charcoal', '木炭'], ['chalk', 'パステル'], ['pen', 'ペン'], ['milli', 'ミリペン'], ['ball', 'ボールペン'], ['gpen', 'Gペン'], ['maru', '丸ペン'], ['kabura', 'カブラペン'], ['brushpen', '筆ペン'], ['fude', '筆'], ['sumi', '墨(かすれ)'], ['calli', 'カリグラフィー'], ['magic', 'マジック'], ['water', '水彩'], ['wet', 'にじみ水彩'], ['gouache', 'ガッシュ'], ['oil', '油絵'], ['flat', '平筆'], ['air', 'エアブラシ'], ['crayon', 'クレヨン'], ['smudge', 'ぼかし指'], ['tone', 'トーン'], ['white', 'ホワイト'], ['dash', '点線'], ['marker', 'マーカー'], ['outline', 'ふちどり'], ['neon', 'ネオン'], ['glitter', 'ラメ'], ['rainbow', 'にじ'], ['dots', '水玉'], ['hearts', 'ハート'], ['spray', 'スプレー'], ['sparkle', 'キラキラ']];
 const BRUSHES = ['remove', 'erase', 'restore', 'heal', 'clone', 'blurb', 'mosaic', 'dodge', 'burn', 'warp', ...DRAWS];
 const BMODES = ['cut', 'fix', 'beauty', 'draw'];
 const curR = () => (DRAWS.includes(S.sub) ? S.psize[penKind()] : S.brush.size) / 2;
@@ -379,7 +379,7 @@ const showOpts = () => {
   let h = '';
   const dcols = () => `<div class="dcols">${COLORS.map(c => `<button class="sw ${c === S.color ? 'on' : ''}" style="background:${c}" data-dc="${c}" aria-label="${c}"></button>`).join('')}<label class="sw pick" aria-label="ほかの色"><input type="color" value="${S.color}" data-dcp></label></div>`;
   if (sub === 'brush') {
-    h += `<div class="pens"><button data-penpick class="pick">✎ ${penName(S.pen)} ▾</button>${S.recent.filter(k => k !== S.pen).slice(0, 4).map(k => `<button data-pen="${k}">${penName(k)}</button>`).join('')}<button data-stab class="${S.stab ? 'on' : ''}">手ぶれ補正</button><button data-mirror class="${S.mirror ? 'on' : ''}">左右対称</button>${S.pen.startsWith('c:') ? '<button data-penedit>ペンを調整</button>' : ''}</div>`;
+    h += `<div class="pens"><button data-penpick class="pick">✎ ${penName(S.pen)} ▾</button>${S.recent.filter(k => k !== S.pen && penName(k) !== k).slice(0, 5).map(k => `<button data-pen="${k}">${penName(k)}</button>`).join('')}<button data-stab class="${S.stab ? 'on' : ''}">手ぶれ補正</button><button data-mirror class="${S.mirror ? 'on' : ''}">左右対称</button>${S.pen.startsWith('c:') ? '<button data-penedit>ペンを調整</button>' : ''}</div>`;
     h += `<div class="two"><label><span>太さ</span><input type="range" min="1" max="120" value="${S.psize[S.pen]}" data-o="psize"></label><label><span>こさ</span><input type="range" min="5" max="100" value="${b.dalpha}" data-o="dalpha"></label></div>`;
     h += dcols();
   } else if (sub === 'ruler') {
@@ -536,7 +536,7 @@ const startStroke = (L, p) => {
   else if (sub === 'erase' || sub === 'restore') { const m = mk(L.iw, L.ih), x = m.getContext('2d'); if (rt.mask) x.drawImage(rt.mask, 0, 0); else { x.fillStyle = '#fff'; x.fillRect(0, 0, L.iw, L.ih); } ST = { L, rt, before: rt.mask, canvas: m, onMask: true }; rt.mask = m; }
   else { ST = { L, rt, before: rt.src, canvas: copyCanvas(rt.src), onMask: false }; rt.src = ST.canvas; rt.adjDirty = true; }
   if (sub === 'brush') ST.tmp = mk(L.iw, L.ih);
-  if (sub === 'brush' && S.pen === 'neon') ST.core = mk(L.iw, L.ih);   // ネオンの白い芯は別の紙に
+  if (sub === 'brush' && (S.pen === 'neon' || S.pen === 'outline')) ST.core = mk(L.iw, L.ih);   // ネオンの白い芯は別の紙に
   ST.r = Math.max(0.5, curR() / (S.view.s * L.s)); ST.last = l; ST.off = sub === 'clone' && S.clone ? { x: S.clone.x - l.x, y: S.clone.y - l.y } : null;
   ST.orig = ST.before;   // コピー元(書いている途中の画像を写さないため)
   if (DRAWS.includes(sub)) { ST.wf = null; ST.lw = null; ST.lastW = widthF(p, 0); if (S.mirror && S.mode === 'draw') ST.mx = toLocal(L, P.w / 2, P.h / 2).x; }
@@ -583,18 +583,19 @@ const grainCanvas = kind => {
     const d = x.createImageData(n, n); for (let y = 0; y < n; y++) for (let xx = 0; xx < n; xx++) { const st = Math.sin((xx + y) * 0.9) * 0.5 + 0.5, r = Math.random(); d.data[(y * n + xx) * 4 + 3] = r * 0.6 + st * 0.5 < 0.45 ? 0 : 120 + r * 135; } x.putImageData(d, 0, 0);
   }
   else if (kind === 'chalk') coarse(48, 0.25, 170, 0.1);
+  else if (kind === 'tone') { const sp = 8; x.fillStyle = '#000'; for (let y = 0; y < n; y += sp) for (let xx = 0; xx < n; xx += sp) { const o = (y / sp) % 2 ? sp / 2 : 0; x.beginPath(); x.arc(xx + o, y, 2.2, 0, 7); x.fill(); if (xx + o + sp > n) { x.beginPath(); x.arc(xx + o - n, y, 2.2, 0, 7); x.fill(); } } }   // あみ点
   else if (kind === 'charcoal') coarse(40, 0.22, 170, 0.12);
   else coarse(32, 0.35, 150, 0.18);   // クレヨン
   return (grains[kind] = c);
 };
-const TEX = { pencil: 'pencil', mech: 'pencil', crayon: 'crayon', cpencil: 'cpencil', charcoal: 'charcoal', chalk: 'chalk' };
-const SOFT = { chalk: 0.2, charcoal: 0.25 };   // ふちのやわらかさ
-const PEN_ALPHA = { marker: 0.45, water: 0.45, pencil: 0.9, mech: 0.78, crayon: 0.95, magic: 0.92, cpencil: 0.85, charcoal: 0.92, chalk: 0.85, ball: 0.88 };
-const MULTI = { magic: 1, water: 1, cpencil: 1 };   // 重ねると濃くなるペン
-const PRESSURE = { pencil: 1, mech: 1, pen: 1, magic: 1, gpen: 1, maru: 1, ball: 1, cpencil: 1, charcoal: 1, fude: 1, sumi: 1, oil: 1 };
-const SPEED = { fude: [1.35, 30, 0.3], gpen: [1.25, 22, 0.18], maru: [1.1, 30, 0.35] };   // 速く動かすと細くなる
-const END_W = { fude: 0.12, gpen: 0.08, maru: 0.2 };   // はらい
-const STAMP = { air: 0.2, fude: 0.1, gpen: 0.08, maru: 0.1 };   // 点をならべるペン(間かく)
+const TEX = { pencil4b: 'pencil', tone: 'tone', pencil: 'pencil', mech: 'pencil', crayon: 'crayon', cpencil: 'cpencil', charcoal: 'charcoal', chalk: 'chalk' };
+const SOFT = { pencil4b: 0.06, chalk: 0.2, charcoal: 0.25 };   // ふちのやわらかさ
+const PEN_ALPHA = { pencil4b: 0.97, wet: 0.38, gouache: 0.96, flat: 0.92, tone: 0.9, marker: 0.45, water: 0.45, pencil: 0.9, mech: 0.78, crayon: 0.95, magic: 0.92, cpencil: 0.85, charcoal: 0.92, chalk: 0.85, ball: 0.88 };
+const MULTI = { magic: 1, water: 1, wet: 1, cpencil: 1 };   // 重ねると濃くなるペン
+const PRESSURE = { pencil4b: 1, kabura: 1, brushpen: 1, calli: 1, flat: 1, gouache: 1, pencil: 1, mech: 1, pen: 1, magic: 1, gpen: 1, maru: 1, ball: 1, cpencil: 1, charcoal: 1, fude: 1, sumi: 1, oil: 1 };
+const SPEED = { brushpen: [1.4, 24, 0.15], kabura: [1.1, 40, 0.5], fude: [1.35, 30, 0.3], gpen: [1.25, 22, 0.18], maru: [1.1, 30, 0.35] };   // 速く動かすと細くなる
+const END_W = { brushpen: 0.07, kabura: 0.3, fude: 0.12, gpen: 0.08, maru: 0.2 };   // はらい
+const STAMP = { kabura: 0.1, brushpen: 0.08, air: 0.2, fude: 0.1, gpen: 0.08, maru: 0.1 };   // 点をならべるペン(間かく)
 // 筆圧(Apple Pencil)と速さで太さを変える
 const widthF = (p, dScreen) => {
   const pr = p && p.pr > 0 ? p.pr : null, k = S.sub === 'eraserD' ? 'eraser' : S.pen;
@@ -602,6 +603,12 @@ const widthF = (p, dScreen) => {
   if (SPEED[k]) { const [b, d, lo] = SPEED[k], tgt = pr != null ? f : clamp(b - dScreen / d, lo, b); ST.wf = ST.wf == null ? 0.3 : ST.wf * 0.75 + tgt * 0.25; return ST.wf; }
   return PRESSURE[k] ? f : 1;
 };
+const glitterAt = (x, cx0, cy0, r) => {   // ラメ: 明るさのちがう細かいつぶ
+  const n = Math.ceil(4 + r * 0.5), cols = [S.color, shade2(S.color, 0.45), shade2(S.color, -0.25), '#ffffff'];
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, rr = r * Math.sqrt(Math.random()), d = Math.max(0.8, r / 10) * (0.5 + Math.random()); x.fillStyle = cols[(Math.random() * 4) | 0]; x.fillRect(cx0 + Math.cos(a) * rr - d / 2, cy0 + Math.sin(a) * rr - d / 2, d, d); }
+  if (Math.random() < 0.08) sparkAt(x, cx0, cy0, r * 0.5);
+};
+const stampShape = (x, kind, px, py, r) => { x.fillStyle = S.color; if (kind === 'dots') { x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); } else { x.save(); x.translate(px - r, py - r); shapePath(x, 'heart', r * 2, r * 2); x.fill(); x.restore(); } };
 const sprayAt = (x, cx0, cy0, r) => { const n = Math.ceil(6 + r * 0.8), d = Math.max(0.7, r / 18); x.fillStyle = S.color; for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, rr = r * Math.sqrt(Math.random()); x.fillRect(cx0 + Math.cos(a) * rr, cy0 + Math.sin(a) * rr, d, d); } };
 const airAt = (x, px, py, r) => { const g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, rgba(S.color, 0.08)); g.addColorStop(1, rgba(S.color, 0)); x.fillStyle = g; x.fillRect(px - r, py - r, r * 2, r * 2); };
 const sparkAt = (x, px, py, r) => {   // キラキラ: 4つの角の星
@@ -624,11 +631,12 @@ const composeDraw = () => {
     gx.globalCompositeOperation = 'copy'; gx.drawImage(src, 0, 0);
     gx.globalCompositeOperation = 'destination-in'; gx.fillStyle = gx.createPattern(grainCanvas(TEX[kind]), 'repeat'); gx.fillRect(0, 0, c.width, c.height); src = g;
   }
-  if (kind === 'water') src = blurCanvas(ST.tmp, Math.max(0.01, (ST.r * 0.5 - 1) / 40));   // にじみ
+  if (kind === 'water' || kind === 'wet') src = blurCanvas(ST.tmp, Math.max(0.01, (ST.r * (kind === 'wet' ? 1.2 : 0.5) - 1) / 40));   // にじみ
   const dm = img => { x.drawImage(img, 0, 0); if (ST.mx != null) { x.save(); x.translate(ST.mx * 2, 0); x.scale(-1, 1); x.drawImage(img, 0, 0); x.restore(); } };   // 左右対称なら反転も
   x.globalAlpha = A * (PEN_ALPHA[kind] ?? 1); x.globalCompositeOperation = MULTI[kind] ? 'multiply' : 'source-over';
   dm(src);
   if (kind === 'water') { x.globalAlpha = A * 0.12; dm(ST.tmp); }
+  if (kind === 'wet') { x.globalAlpha = A * 0.22; dm(blurCanvas(ST.tmp, Math.max(0.01, (ST.r * 0.25 - 1) / 40))); }   // ふちに色がたまる
   x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
   if (ST.core) dm(ST.core);
 };
@@ -639,19 +647,31 @@ const drawSeg = (l, w, final) => {
   x.save();
   if (kind === 'spray') { const n = Math.ceil(Math.hypot(l.x - a.x, l.y - a.y) / Math.max(1, r * 0.3)); for (let i = 1; i <= n; i++) sprayAt(x, a.x + (l.x - a.x) * i / n, a.y + (l.y - a.y) * i / n, r); }
   else if (kind === 'sparkle') { ST.acc = (ST.acc || 0) + Math.hypot(l.x - a.x, l.y - a.y); while (ST.acc > r * 1.1) { ST.acc -= r * 1.1; sparkAt(x, l.x, l.y, r); } }
+  else if (kind === 'glitter') { const n = Math.ceil(Math.hypot(l.x - a.x, l.y - a.y) / Math.max(1, r * 0.3)); for (let i = 1; i <= n; i++) glitterAt(x, a.x + (l.x - a.x) * i / n, a.y + (l.y - a.y) * i / n, r); }
+  else if (kind === 'dots' || kind === 'hearts') {   // 間をあけて、まる・ハートを置く
+    const gap = r * (kind === 'dots' ? 2.8 : 3); x.fillStyle = S.color;
+    walkQ(from, a, mid, Math.max(0.5, r * 0.2), (px, py, s, tx, ty, st) => { ST.acc = (ST.acc || 0) + st; if (ST.acc < gap) return; ST.acc -= gap; stampShape(x, kind, px, py, r); });
+  } else if (kind === 'rainbow') {   // 進むにつれて色が変わる
+    walkQ(from, a, mid, Math.max(0.4, r * 0.12), (px, py, s, tx, ty, st) => { ST.dist = (ST.dist || 0) + st; x.fillStyle = `hsl(${(ST.dist / (r * 10) * 360) % 360},85%,60%)`; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); });
+  } else if (kind === 'calli' || kind === 'flat') {   // ななめのペン先・平らな筆
+    x.fillStyle = S.color; const w0 = ST.lw ?? r;
+    walkQ(from, a, mid, Math.max(0.3, r * 0.06), (px, py, s, tx, ty) => { const rr = Math.max(0.3, w0 + (r - w0) * s); x.save(); x.translate(px, py); x.rotate(kind === 'calli' ? -Math.PI / 4 : Math.atan2(ty, tx)); x.beginPath(); if (kind === 'calli') x.ellipse(0, 0, rr, rr * 0.16, 0, 0, 7); else x.ellipse(0, 0, rr * 0.22, rr, 0, 0, 7); x.fill(); x.restore(); });
+    ST.lw = r;
+  }
   else if (STAMP[kind]) {   // 点をならべて、太さをなめらかに変える
     const w0 = ST.lw ?? r; x.fillStyle = S.color;
     walkQ(from, a, mid, r * STAMP[kind], (px, py, s) => { const rr = Math.max(0.3, w0 + (r - w0) * s); if (kind === 'air') airAt(x, px, py, rr); else { x.beginPath(); x.arc(px, py, rr, 0, 7); x.fill(); } });
     ST.lw = r;
-  } else if (kind === 'sumi' || kind === 'oil') {   // 毛のたばで描く(かすれ・筆あと)
+  } else if (kind === 'sumi' || kind === 'oil' || kind === 'gouache') {   // 毛のたばで描く(かすれ・筆あと)
+    if (!ST.bristles && kind === 'gouache') ST.bristles = Array.from({ length: 34 }, () => ({ o: Math.random() * 2 - 1, ink: 1, sz: 0.1 + Math.random() * 0.08, c: shade2(S.color, (Math.random() - 0.5) * 0.1), dry: 0.3 + Math.random() * 0.4 }));
     if (!ST.bristles) { const n = kind === 'oil' ? 22 : 36; ST.bristles = Array.from({ length: n }, () => ({ o: Math.random() * 2 - 1, ink: 0.8 + Math.random() * 0.4, sz: kind === 'oil' ? 0.07 + Math.random() * 0.1 : 0.03 + Math.random() * 0.07, c: kind === 'oil' ? shade2(S.color, (Math.random() - 0.5) * 0.35) : S.color, dry: 0.6 + Math.random() * 0.8 })); }
     walkQ(from, a, mid, Math.max(0.5, r * 0.07), (px, py, s, tx, ty, st) => {
       const tl = Math.hypot(tx, ty) || 1, nx = -ty / tl, ny = tx / tl;
       for (const b of ST.bristles) {
         if (b.ink <= 0.02 || (kind === 'sumi' && Math.random() > b.ink * 1.6)) continue;   // 墨がへると、かすれる
         x.globalAlpha = kind === 'sumi' ? Math.min(1, b.ink) : 1; x.fillStyle = b.c;
-        x.beginPath(); x.arc(px + nx * b.o * r, py + ny * b.o * r, Math.max(0.4, r * (kind === 'oil' ? b.sz * 2.4 : b.sz * 1.6)), 0, 7); x.fill();
-        b.ink -= st / (r * (kind === 'sumi' ? 16 : 160)) * b.dry;
+        x.beginPath(); x.arc(px + nx * b.o * r, py + ny * b.o * r, Math.max(0.4, r * (kind === 'sumi' ? b.sz * 1.6 : b.sz * 2.4)), 0, 7); x.fill();
+        b.ink -= st / (r * (kind === 'sumi' ? 16 : kind === 'gouache' ? 90 : 160)) * b.dry;
       }
     });
   } else if (kind === 'smudge') {   // ぼかし指: 前の場所の色を引きのばす
@@ -661,8 +681,10 @@ const drawSeg = (l, w, final) => {
   else {
     x.lineCap = x.lineJoin = 'round'; x.lineWidth = r * 2;
     if (kind === 'eraser') { x.globalCompositeOperation = 'destination-out'; x.strokeStyle = '#000'; }
-    else { x.strokeStyle = S.color; if (kind === 'neon') { x.shadowColor = S.color; x.shadowBlur = r * 3; x.lineWidth = r * 1.4; } }
+    else { x.strokeStyle = kind === 'white' ? '#ffffff' : S.color; if (kind === 'neon') { x.shadowColor = S.color; x.shadowBlur = r * 3; x.lineWidth = r * 1.4; } }
+    if (kind === 'dash') { const sl = Math.hypot(a.x - from[0], a.y - from[1]) + Math.hypot(mid[0] - a.x, mid[1] - a.y); x.setLineDash([r * 2, r * 4.2]); x.lineDashOffset = -(ST.dist || 0); ST.dist = (ST.dist || 0) + sl; }
     x.beginPath(); x.moveTo(from[0], from[1]); x.quadraticCurveTo(a.x, a.y, mid[0], mid[1]); x.stroke();
+    if (kind === 'outline') { const c = ST.core.getContext('2d'); c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#ffffff'; c.lineWidth = r * 1.05; c.beginPath(); c.moveTo(from[0], from[1]); c.quadraticCurveTo(a.x, a.y, mid[0], mid[1]); c.stroke(); }
     if (kind === 'eraser' && ST.mx != null) { x.translate(ST.mx * 2, 0); x.scale(-1, 1); x.stroke(); }
     if (kind === 'neon') { const c = ST.core.getContext('2d'); c.lineCap = c.lineJoin = 'round'; c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = r * 0.5; c.beginPath(); c.moveTo(from[0], from[1]); c.quadraticCurveTo(a.x, a.y, mid[0], mid[1]); c.stroke(); }
   }
@@ -678,12 +700,18 @@ const drawDot = (cx0, cy0) => {
   if (kind === 'spray') sprayAt(x, cx0, cy0, r);
   else if (kind === 'air') airAt(x, cx0, cy0, r);
   else if (kind === 'sparkle') sparkAt(x, cx0, cy0, r);
+  else if (kind === 'glitter') glitterAt(x, cx0, cy0, r);
+  else if (kind === 'dots' || kind === 'hearts') { stampShape(x, kind, cx0, cy0, r); ST.acc = 0; }
+  else if (kind === 'calli' || kind === 'flat' || kind === 'gouache') { /* 線を引きはじめてから */ }
+  else if (kind === 'outline') { x.beginPath(); x.arc(cx0, cy0, r, 0, 7); x.fill(); const c = ST.core.getContext('2d'); c.fillStyle = '#fff'; c.beginPath(); c.arc(cx0, cy0, r * 0.52, 0, 7); c.fill(); }
+  else if (kind === 'rainbow') { x.fillStyle = 'hsl(0,85%,60%)'; x.beginPath(); x.arc(cx0, cy0, r, 0, 7); x.fill(); }
+  else if (kind === 'white') { x.fillStyle = '#fff'; x.beginPath(); x.arc(cx0, cy0, r, 0, 7); x.fill(); }
   else if (kind.startsWith('c:')) customSeg(x, [cx0, cy0], { x: cx0, y: cy0 }, [cx0, cy0], r, true);
   else { if (kind === 'neon') { x.shadowColor = S.color; x.shadowBlur = r * 3; } x.beginPath(); x.arc(cx0, cy0, kind === 'neon' ? r * 0.7 : r, 0, 7); x.fill(); if (kind === 'neon') { const c = ST.core.getContext('2d'); c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(cx0, cy0, r * 0.25, 0, 7); c.fill(); } }
   x.restore(); ST.lw = r; if (!ST.batch) composeDraw();
 };
 // ペンの見本(本物と同じしくみで、小さく描く)
-const PEN_GROUPS = [['スケッチ', ['pencil', 'mech', 'cpencil', 'charcoal', 'chalk']], ['インク', ['pen', 'gpen', 'maru', 'ball', 'magic', 'fude', 'sumi']], ['ペイント', ['water', 'oil', 'air', 'crayon', 'smudge']], ['とくべつ', ['marker', 'neon', 'spray', 'sparkle']]];
+const PEN_GROUPS = [['スケッチ', ['pencil', 'pencil4b', 'mech', 'cpencil', 'charcoal', 'chalk']], ['インク', ['pen', 'milli', 'ball', 'gpen', 'maru', 'kabura', 'brushpen', 'fude', 'sumi', 'calli', 'magic']], ['ペイント', ['water', 'wet', 'gouache', 'oil', 'flat', 'air', 'crayon', 'smudge']], ['漫画', ['tone', 'white', 'dash']], ['とくべつ', ['marker', 'outline', 'neon', 'glitter', 'rainbow', 'dots', 'hearts', 'spray', 'sparkle']]];
 const penPrev = {};
 const penPreview = k => {
   const n = parseInt(S.color.slice(1), 16), lum = 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255), col = lum > 215 ? '#2b2a33' : S.color, key = k + col;
@@ -692,7 +720,7 @@ const penPreview = k => {
   S.sub = 'brush'; S.pen = k; S.color = col;
   const c = mk(W, H), before = mk(W, H);
   if (k === 'smudge') { const bx = before.getContext('2d'); ['#e8547f', '#ffd36e', '#8cbcff'].forEach((cc, i) => { bx.fillStyle = cc; bx.fillRect(0, 8 + i * 14, W, 12); }); c.getContext('2d').drawImage(before, 0, 0); }
-  ST = { canvas: c, before, tmp: mk(W, H), core: k === 'neon' ? mk(W, H) : null, r: Math.min(S.psize[k] || 8, 14) / 2 * (['air', 'water', 'spray', 'sparkle', 'smudge', 'oil', 'chalk'].includes(k) ? 1.4 : 1) };
+  ST = { canvas: c, before, tmp: mk(W, H), core: k === 'neon' || k === 'outline' ? mk(W, H) : null, r: Math.min(S.psize[k] || 8, 14) / 2 * (['air', 'water', 'wet', 'spray', 'sparkle', 'smudge', 'oil', 'chalk', 'glitter', 'tone', 'gouache', 'flat'].includes(k) ? 1.4 : 1) };
   const pts = []; for (let i = 0; i <= 28; i++) { const t = i / 28; pts.push({ x: 16 + t * (W - 32), y: H / 2 + Math.sin(t * Math.PI * 2) * H * 0.2, pr: 0.2 + Math.sin(t * Math.PI) * 0.8 }); }
   ST.last = pts[0]; ST.lastW = widthF(pts[0], 0); drawDot(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) { drawSeg(pts[i], widthF(pts[i], 9)); ST.last = pts[i]; }
@@ -701,7 +729,8 @@ const penPreview = k => {
   return (penPrev[key] = url);
 };
 const penName = k => k.startsWith('c:') ? (customOf(k) || { name: 'じぶんのペン' }).name : (PENS.find(p => p[0] === k) || [, k])[1];
-const choosePen = k => { S.pen = k; S.recent = [k, ...S.recent.filter(x => x !== k)].slice(0, 5); showOpts(); };
+const choosePen = k => { S.pen = k; showOpts(); };
+const usedPen = k => { if (S.recent[0] === k) return; S.recent = [k, ...S.recent.filter(x => x !== k)].slice(0, 6); try { localStorage.setItem('shashin-recent', JSON.stringify(S.recent)); } catch {} if (S.mode === 'draw') showOpts(); };
 const penSheet = () => openSheet(`<div class="sh">ペンをえらぶ</div>${[...PEN_GROUPS, ['じぶんのペン', S.customs.map(c => 'c:' + c.id)]].map(([g, ks]) => `<div class="lab">${g}</div><div class="pengrid">${ks.map(k => `<button class="penb ${k === S.pen ? 'on' : ''}" data-a="pen" data-v="${k}"><img src="${penPreview(k)}" alt=""><span>${esc(penName(k))}</span></button>`).join('')}${g === 'じぶんのペン' ? '<button class="penb newpen" data-a="newpen"><b>＋</b><span>ペンを作る</span></button>' : ''}</div>`).join('')}`,
   { pen: v => { closeSheet(); choosePen(v); toast(penName(v) + 'にしました'); }, newpen: () => penEditor(null) }, { light: true });
 // スポイト: 画面の色をとる
@@ -772,6 +801,7 @@ const dabAt = (x, y) => {
 };
 const endStroke = () => {
   if (ST.rm) return removeApply();
+  if (S.sub === 'brush') usedPen(S.pen);
   if (DRAWS.includes(S.sub) && ST.raw) drawSeg(ST.raw, S.sub === 'brush' && END_W[S.pen] ? END_W[S.pen] : ST.lastW ?? 1, true);   // 最後まで線をのばす(筆は細くはらう)
   const { L, rt } = ST; if (ST.onMask) rt.maskSaved = false; else rt.srcSaved = false;
   touch(L, !ST.onMask); ST = null; paint(); commit();

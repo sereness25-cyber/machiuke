@@ -538,7 +538,7 @@ const simStroke = (L, paths) => {
   const rt = RT.get(L.id), keep = S.sub; S.sub = 'brush';
   for (const pts of paths) {
     if (pts.length < 2) continue;
-    ST = { L, rt, before: rt.src, canvas: copyCanvas(rt.src), onMask: false, batch: true, tmp: mk(L.iw, L.ih), core: S.pen === 'neon' ? mk(L.iw, L.ih) : null };
+    ST = { L, rt, before: rt.src, canvas: copyCanvas(rt.src), onMask: false, batch: true, tmp: mk(L.iw, L.ih), core: S.pen === 'neon' || S.pen === 'outline' ? mk(L.iw, L.ih) : null };
     ST.r = Math.max(0.5, S.psize[S.pen] / 2 / (S.view.s * L.s)); ST.orig = ST.before; ST.lw = null; ST.wf = null; ST.lastW = 1;
     if (S.mirror) ST.mx = toLocal(L, P.w / 2, P.h / 2).x;
     const step = Math.max(1, ST.r * 0.6), dense = [pts[0]];
@@ -549,7 +549,7 @@ const simStroke = (L, paths) => {
     if (!DIRECT[penKind()]) composeDraw();
     rt.src = ST.canvas;
   }
-  ST = null; S.sub = keep;
+  ST = null; S.sub = keep; usedPen(S.pen);
 };
 const rulerPaths = (a, b) => {
   const k = S.rshape;
