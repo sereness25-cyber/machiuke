@@ -48,6 +48,7 @@ const blurCanvas = (src, k) => {   // k: 0〜1 (大きいほど強い)
 const sheet = $('#sheet'), sheetIn = $('#sheetIn'), shade = $('#shade');
 let sheetH = {}, sheetClose = null;
 const openSheet = (html, handlers = {}, opt = {}) => {
+  if (opt.light && typeof S !== 'undefined' && ['cut', 'fix', 'beauty'].includes(S.mode)) html = tgRow('data-tgs') + html;   // 直す写真をえらぶ
   sheetIn.innerHTML = html; sheetH = handlers; sheetClose = opt.onClose || null;
   sheet.classList.toggle('light', !!opt.light); shade.classList.toggle('clear', !!opt.light);
   sheet.classList.add('on'); shade.classList.add('on');
@@ -55,6 +56,9 @@ const openSheet = (html, handlers = {}, opt = {}) => {
 const refill = html => { const y = sheetIn.scrollTop; sheetIn.innerHTML = html; sheetIn.scrollTop = y; };
 const closeSheet = () => { sheet.classList.remove('on'); shade.classList.remove('on'); sheetH = {}; const f = sheetClose; sheetClose = null; if (f) f(); };
 shade.onclick = closeSheet;
+const tgRow = attr => { if (typeof P === 'undefined' || !P) return ''; const imgs = [...P.layers].reverse().filter(l => l.t === 'img' && l.vis); return imgs.length > 1 ? `<div class="pens tg"><span>直すもの</span>${imgs.map(l => `<button ${attr}="${l.id}" class="${l.id === S.sel ? 'on' : ''}">${esc(l.draw ? (l.name || 'お絵かき') : (l.name || '写真'))}</button>`).join('')}</div>` : ''; };
+const pickTarget = id => { S.sel = id; S.tgPicked = id; S.pick = null; const l = selL(); toast(`「${l.name || '写真'}」を直します`); };
+sheetIn.addEventListener('click', ev => { const t = ev.target.closest('[data-tgs]'); if (t) { const k = S.lastSub || S.sub; pickTarget(t.dataset.tgs); closeSheet(); paint(); const sb = $('#sub').querySelector(`[data-s="${k}"]`); if (sb) setTimeout(() => sb.click(), 0); return; } });
 sheetIn.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b && sheetH[b.dataset.a]) sheetH[b.dataset.a](b.dataset.v, b); });
 sheetIn.addEventListener('input', ev => { const b = ev.target.closest('[data-i]'); if (!b || b.type === 'color') return; const o = b.parentElement.querySelector('output'); if (o) o.textContent = b.value; if (sheetH[b.dataset.i]) sheetH[b.dataset.i](b.value, b); });
 sheetIn.addEventListener('change', ev => { const b = ev.target.closest('[data-i]'); if (!b) return; if (b.type === 'color' && sheetH[b.dataset.i]) sheetH[b.dataset.i](b.value, b); else if (sheetH[b.dataset.i + 'End']) sheetH[b.dataset.i + 'End'](b.value, b); });
@@ -227,7 +231,10 @@ const hitLayer = (sx, sy) => {
   const p = toProj(sx, sy);
   for (let i = P.layers.length - 1; i >= 0; i--) {
     const L = P.layers[i]; if (!L.vis) continue; const z = sizeOf(L), q = toLocal(L, p.x, p.y);
-    if (L.t === 'img' ? (q.x >= 0 && q.y >= 0 && q.x <= L.iw && q.y <= L.ih) : (Math.abs(q.x) <= z.w / 2 + 10 && Math.abs(q.y) <= z.h / 2 + 10)) return L;
+    if (L.t === 'img' ? (q.x >= 0 && q.y >= 0 && q.x <= L.iw && q.y <= L.ih) : (Math.abs(q.x) <= z.w / 2 + 10 && Math.abs(q.y) <= z.h / 2 + 10)) {
+      if (L.t === 'img') { const f = finOf(L); if (f) { const a = f.getContext('2d').getImageData(Math.min(f.width - 1, Math.floor(q.x * f.width / L.iw)), Math.min(f.height - 1, Math.floor(q.y * f.height / L.ih)), 1, 1).data[3]; if (a < 20) continue; } }   // すけている所は下へ
+      return L;
+    }
   }
   return null;
 };
@@ -344,7 +351,7 @@ const ensureDraw = () => { let L = selL(); if (L && L.draw) return L; L = [...P.
 const needImg = () => {
   let L = selL();
   // 描いた紙ではなく、写真をえらぶ(写真がないときだけ紙)
-  if (!L || L.t !== 'img' || L.draw) { const imgs = [...P.layers].reverse().filter(l => l.t === 'img' && l.vis); L = imgs.find(l => !l.draw) || (L && L.t === 'img' ? L : imgs[0]); if (L) S.sel = L.id; }
+  if (!L || L.t !== 'img' || (L.draw && S.tgPicked !== L.id)) { const imgs = [...P.layers].reverse().filter(l => l.t === 'img' && l.vis); L = imgs.find(l => !l.draw) || (L && L.t === 'img' ? L : imgs[0]); if (L) S.sel = L.id; }
   if (!L) { toast('先に写真を入れてください'); return null; }
   return L;
 };
@@ -394,11 +401,15 @@ const showOpts = () => {
     if (['dodge', 'burn', 'blurb', 'heal', 'warp'].includes(sub)) h += `<label><span>強さ</span><input type="range" min="5" max="100" value="${b.str}" data-o="str"></label>`;
     if (sub === 'clone') h += `<label><span>コピー元</span><button id="cloneBtn" class="pill" style="height:30px">${S.cloneSet ? 'タップで場所を選ぶ…' : 'コピー元を選びなおす'}</button></label>`;
   } else if (sub === 'wand') h += `<label><span>近い色</span><input type="range" min="2" max="120" value="${b.tol}" data-o="tol"></label><div style="margin:2px 0 4px">消したい背景をタップしてください</div>`;
+  // 直す写真をえらぶ(写真が2枚以上のとき)
+  if (['cut', 'fix', 'beauty'].includes(S.mode) && !(sub === 'pickobj' && S.pick && S.pick.mask)) {
+    h = tgRow('data-tg') + h;
+  }
   opts.innerHTML = h; opts.classList.toggle('on', !!h);
 };
 $('#opts').addEventListener('input', ev => { const o = ev.target.dataset.o; if (o === 'psize') S.psize[penKind()] = +ev.target.value; else if (o) S.brush[o] = +ev.target.value; });
 $('#opts').addEventListener('change', ev => { if (ev.target.dataset.dcp !== undefined) { S.color = ev.target.value; showOpts(); } });
-$('#opts').addEventListener('click', ev => { const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.closest('[data-penpick]')) return penSheet(); const pn = ev.target.closest('[data-pen]'); if (pn) { choosePen(pn.dataset.pen); return; } if (ev.target.closest('[data-mirror]')) { S.mirror = !S.mirror; showOpts(); paint(); toast(S.mirror ? '左右対称: オン(まん中の線で反対側にも描きます)' : '左右対称: オフ'); return; } if (ev.target.closest('[data-penedit]')) return penEditor(customOf(S.pen)); const rs = ev.target.closest('[data-rs]'); if (rs) { S.rshape = rs.dataset.rs; showOpts(); return; } if (ev.target.closest('[data-stab]')) { S.stab = !S.stab; showOpts(); toast(S.stab ? '手ぶれ補正: オン(線がなめらかに)' : '手ぶれ補正: オフ'); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
+$('#opts').addEventListener('click', ev => { const tg = ev.target.closest('[data-tg]'); if (tg) { pickTarget(tg.dataset.tg); showOpts(); return paint(); } const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.closest('[data-penpick]')) return penSheet(); const pn = ev.target.closest('[data-pen]'); if (pn) { choosePen(pn.dataset.pen); return; } if (ev.target.closest('[data-mirror]')) { S.mirror = !S.mirror; showOpts(); paint(); toast(S.mirror ? '左右対称: オン(まん中の線で反対側にも描きます)' : '左右対称: オフ'); return; } if (ev.target.closest('[data-penedit]')) return penEditor(customOf(S.pen)); const rs = ev.target.closest('[data-rs]'); if (rs) { S.rshape = rs.dataset.rs; showOpts(); return; } if (ev.target.closest('[data-stab]')) { S.stab = !S.stab; showOpts(); toast(S.stab ? '手ぶれ補正: オン(線がなめらかに)' : '手ぶれ補正: オフ'); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
 $('#tools').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b || !P) return; const m = b.dataset.m; if (m === 'add') return addPhotos(); setMode(m); };
 $('#sub').onclick = ev => {
   const b = ev.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s, L = selL();
@@ -416,6 +427,7 @@ $('#sub').onclick = ev => {
   if (BMODES.includes(S.mode)) {
     if (k === 'newDraw') { newDrawLayer(); paint(); return toast('新しい紙を重ねました。前の絵はそのまま残ります'); }
     const I = S.mode === 'draw' ? ensureDraw() : needImg(); if (!I) return;
+    S.lastSub = k;
     if (MORE_SUB[k]) return MORE_SUB[k](I);
     if (k === 'clearD') { const rt = RT.get(I.id); rt.src = mk(I.iw, I.ih); rt.srcSaved = false; touch(I, true); paint(); commit(); return toast('この紙の絵を全部消しました'); }
     if (k === 'adjust') return adjustSheet(I); if (k === 'filter') return filterSheet(I);
