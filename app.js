@@ -1086,10 +1086,10 @@ const wand = (L, p) => {
 /* ---------- シート: 調整・フィルター・形・ふち ---------- */
 const adjustSheet = L => {
   let t;
-  const html = () => `<div class="sh">調整<button data-a="reset">リセット</button></div>${ADJS.map(([k, n, min]) => slider(k, n, L.adj[k] || 0, min ?? -100)).join('')}`;
+  const html = () => `<div class="sh">調整<button data-a="reset">リセット</button></div>${slider('op', '濃さ', Math.round((L.op ?? 1) * 100), 0, 100)}${ADJS.map(([k, n, min]) => slider(k, n, L.adj[k] || 0, min ?? -100)).join('')}`;
   const done = () => { clearTimeout(t); if (!S.preview && !t) return; t = 0; S.preview = false; touch(L, true); paint(); commit(); };
   const live = k => v => { L.adj[k] = +v; S.preview = true; draw(); clearTimeout(t); t = setTimeout(done, 700); };
-  const h = { reset: () => { L.adj = { ...ADJ0, filter: L.adj.filter }; S.preview = true; done(); refill(html()); } };
+  const h = { op: v => { L.op = v / 100; draw(); }, opEnd: () => commit(), reset: () => { L.adj = { ...ADJ0, filter: L.adj.filter }; L.op = 1; S.preview = true; done(); refill(html()); } };
   ADJS.forEach(([k]) => { h[k] = live(k); h[k + 'End'] = done; });
   openSheet(html(), h, { light: true, onClose: () => { if (S.preview) done(); } });
 };
