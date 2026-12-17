@@ -1159,24 +1159,31 @@ $('#edSave').onclick = () => {
 // LINEの静止画スタンプ: 370×320 以内・透明PNG・まわりに余白。メイン 240×240、タブ 96×74。
 const STK_W = 370, STK_H = 320, STK_NUMS = [8, 16, 24, 32, 40];
 const EDGES = [['none', 'なし'], ['white', '白ふち'], ['thick', '白ふち(太)'], ['black', '黒ふち']];
-let stkEdge = 'white';
-const renderSticker = edge => {
+let stkEdge = 'white', stkShadow = 'none';
+const SHADOWS = [['none', 'なし'], ['soft', 'ふんわり'], ['hard', 'くっきり'], ['long', 'ななめ長め']];
+const SH_SET = { soft: { b: 10, x: 2, y: 5, a: 0.35, pad: 12 }, hard: { b: 0, x: 5, y: 5, a: 0.3, pad: 6 }, long: { b: 3, x: 9, y: 10, a: 0.28, pad: 11 } };
+const renderSticker = (edge, shadow = stkShadow) => {
+  const sh = SH_SET[shadow];
   // 背景なしで全体を描いて、写っている範囲を探す
   const full = mk(P.w, P.h), fx = full.getContext('2d'); P.layers.forEach(L => drawLayer(fx, L));
   const k = Math.min(1, 800 / Math.max(P.w, P.h)), sm = mk(P.w * k, P.h * k); sm.getContext('2d').drawImage(full, 0, 0, sm.width, sm.height);
   const d = sm.getContext('2d').getImageData(0, 0, sm.width, sm.height).data; let x0 = sm.width, y0 = sm.height, x1 = -1, y1 = -1;
-  for (let y = 0; y < sm.height; y++) for (let x = 0; x < sm.width; x++) if (d[(y * sm.width + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  for (let y = 0; y < sm.height; y++) for (let x = 0; x < sm.width; x++) if (d[(y * sm.width + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return null;
   const bx = Math.max(0, (x0 - 1) / k), by = Math.max(0, (y0 - 1) / k), bw = Math.min(P.w, (x1 + 2) / k) - bx, bh = Math.min(P.h, (y1 + 2) / k) - by;
-  const ow = { none: 0, white: 6, thick: 10, black: 6 }[edge] || 0, m = 10 + ow, s = Math.min((STK_W - m * 2) / bw, (STK_H - m * 2) / bh);
+  const ow = { none: 0, white: 6, thick: 10, black: 6 }[edge] || 0, m = 10 + ow + (sh ? sh.pad : 0), s = Math.min((STK_W - m * 2) / bw, (STK_H - m * 2) / bh);
   const t = mk(STK_W, STK_H), tx = t.getContext('2d'); tx.imageSmoothingQuality = 'high';
   tx.drawImage(full, bx, by, bw, bh, (STK_W - bw * s) / 2, (STK_H - bh * s) / 2, bw * s, bh * s);
-  if (!ow) return t;
+  const withShadow = c => {   // 影: かたちの下に、ずらした影を置く
+    if (!sh) return c; const f = mk(STK_W, STK_H), fx = f.getContext('2d');
+    fx.shadowColor = `rgba(0,0,0,${sh.a})`; fx.shadowBlur = sh.b; fx.shadowOffsetX = sh.x; fx.shadowOffsetY = sh.y; fx.drawImage(c, -sh.x / 2, -sh.y / 2); return f;
+  };
+  if (!ow) return withShadow(t);
   // ふち: かたちを白(黒)でぬって、まわりにずらして重ねる
   const sil = mk(STK_W, STK_H), sx = sil.getContext('2d'); sx.drawImage(t, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = edge === 'black' ? '#222' : '#fff'; sx.fillRect(0, 0, STK_W, STK_H);
   const out = mk(STK_W, STK_H), ox = out.getContext('2d');
   for (const r of [ow, ow * 0.5]) for (let a = 0; a < 32; a++) ox.drawImage(sil, Math.cos(a / 32 * Math.PI * 2) * r, Math.sin(a / 32 * Math.PI * 2) * r);
-  ox.drawImage(t, 0, 0); return out;
+  ox.drawImage(t, 0, 0); return withShadow(out);
 };
 const stickerList = async () => (await DB.all('stickers')).sort((a, b) => a.order - b.order);
 const stickerSheet = async () => {
@@ -1187,11 +1194,13 @@ const stickerSheet = async () => {
   const html = () => `<div class="sh">LINEスタンプにする</div>
     <div class="stkprev"><img src="${cv0.toDataURL()}" alt="スタンプ"></div>
     <div class="lab">ふち</div><div class="hs">${chips('edge', EDGES, stkEdge)}</div>
+    <div class="lab">影</div><div class="hs">${chips('shadow', SHADOWS, stkShadow)}</div>
     <div class="row" style="margin-top:10px">${imgs.length && !cut ? '<button class="chip" data-a="cut">✂︎ 人だけ切り抜く</button>' : ''}<button class="chip" data-a="txt">Aa 文字を入れる</button></div>
     <button class="btn" data-a="add">スタンプ帳に追加</button>
     <p class="note">いま ${n0} 個。LINEスタンプは 8・16・24・32・40 個のどれかで申請できます。</p>`;
   openSheet(html(), {
     edge: v => { stkEdge = v; cv0 = renderSticker(v); refill(html()); },
+    shadow: v => { stkShadow = v; cv0 = renderSticker(stkEdge, v); refill(html()); },
     cut: () => { closeSheet(); const L = needImg(); if (L) { setMode('cut', true); personCut(L); } },
     txt: () => { closeSheet(); setMode('text', true); textSheet(null); },
     add: async () => {
