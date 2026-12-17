@@ -210,6 +210,7 @@ const paint = () => {
   drawProject(cx, { fastId: S.preview ? S.sel : null });
   if (S.pick && S.pick.tint && S.mode === 'cut') { const L = S.pick.L; cx.save(); cx.translate(L.x, L.y); cx.rotate(L.r || 0); cx.scale(L.s * (L.fx || 1), L.s * (L.fy || 1)); cx.drawImage(S.pick.tint, -L.iw / 2, -L.ih / 2); cx.fillStyle = '#fff'; cx.strokeStyle = '#3d6df2'; cx.lineWidth = 3 / (S.view.s * L.s); S.pick.pts.forEach(([px, py]) => { cx.beginPath(); cx.arc((px - 0.5) * L.iw, (py - 0.5) * L.ih, 7 / (S.view.s * L.s), 0, 7); cx.fill(); cx.stroke(); }); cx.restore(); }
   if (ST && ST.rm) { const L = ST.L; cx.save(); cx.globalAlpha = 0.5; cx.translate(L.x, L.y); cx.rotate(L.r || 0); cx.scale(L.s * (L.fx || 1), L.s * (L.fy || 1)); cx.drawImage(ST.canvas, -L.iw / 2, -L.ih / 2); cx.restore(); }
+  if (S.mirror && S.mode === 'draw' && (DRAWS.includes(S.sub) || S.sub === 'ruler')) { cx.save(); cx.setLineDash([12 / v.s, 10 / v.s]); cx.strokeStyle = 'rgba(61,109,242,.6)'; cx.lineWidth = 2 / v.s; cx.beginPath(); cx.moveTo(P.w / 2, 0); cx.lineTo(P.w / 2, P.h); cx.stroke(); cx.restore(); }
   cx.restore();
   cx.strokeStyle = 'rgba(255,255,255,.25)'; cx.lineWidth = 1; cx.strokeRect(v.x - 0.5, v.y - 0.5, P.w * v.s + 1, P.h * v.s + 1);
   if (S.mode === 'fix' && S.sub === 'clone' && S.clone && selL()) { const p = toScreen(selL(), S.clone.x, S.clone.y); cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.beginPath(); cx.arc(p.x, p.y, 10, 0, 7); cx.moveTo(p.x - 14, p.y); cx.lineTo(p.x + 14, p.y); cx.moveTo(p.x, p.y - 14); cx.lineTo(p.x, p.y + 14); cx.stroke(); }
@@ -326,7 +327,7 @@ new ResizeObserver(() => { if (!P || !$('#editor').classList.contains('on')) ret
 const CUT_SUBS = [['pickobj', 'えらんで取り出す'], ['bgclear', '背景を透明に'], ['person', '人だけ残す'], ['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
 const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['hsl', '色ごと'], ['bokeh', '背景ぼかし'], ['remove', '物を消す'], ['sky', '空'], ['art', 'イラスト風'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
 const BEAUTY_SUBS = [['auto', 'おまかせ盛り'], ['face', '顔を整える'], ['warp', 'ゆがみ'], ['heal', 'ニキビ消し'], ['dodge', '明るく']];
-const DRAW_SUBS = [['brush', 'ペン'], ['eraserD', '消しゴム'], ['fill', 'ぬりつぶし'], ['pick', 'スポイト'], ['newDraw', '＋新しい紙'], ['clearD', '全部消す']];
+const DRAW_SUBS = [['brush', 'ペン'], ['eraserD', '消しゴム'], ['ruler', '定規'], ['fill', 'ぬりつぶし'], ['pick', 'スポイト'], ['newDraw', '＋新しい紙'], ['clearD', '全部消す']];
 const DRAWS = ['brush', 'eraserD'];
 const PENS = [['pencil', 'えんぴつ'], ['mech', 'シャーペン'], ['cpencil', '色えんぴつ'], ['charcoal', '木炭'], ['chalk', 'パステル'], ['pen', 'ペン'], ['gpen', 'Gペン'], ['maru', '丸ペン'], ['ball', 'ボールペン'], ['magic', 'マジック'], ['fude', '筆'], ['sumi', '墨(かすれ)'], ['water', '水彩'], ['oil', '油絵'], ['air', 'エアブラシ'], ['crayon', 'クレヨン'], ['smudge', 'ぼかし指'], ['marker', 'マーカー'], ['neon', 'ネオン'], ['spray', 'スプレー'], ['sparkle', 'キラキラ']];
 const BRUSHES = ['remove', 'erase', 'restore', 'heal', 'clone', 'blurb', 'mosaic', 'dodge', 'burn', 'warp', ...DRAWS];
@@ -378,9 +379,12 @@ const showOpts = () => {
   let h = '';
   const dcols = () => `<div class="dcols">${COLORS.map(c => `<button class="sw ${c === S.color ? 'on' : ''}" style="background:${c}" data-dc="${c}" aria-label="${c}"></button>`).join('')}<label class="sw pick" aria-label="ほかの色"><input type="color" value="${S.color}" data-dcp></label></div>`;
   if (sub === 'brush') {
-    h += `<div class="pens"><button data-penpick class="pick">✎ ${penName(S.pen)} ▾</button>${S.recent.filter(k => k !== S.pen).slice(0, 4).map(k => `<button data-pen="${k}">${penName(k)}</button>`).join('')}<button data-stab class="${S.stab ? 'on' : ''}">手ぶれ補正</button></div>`;
+    h += `<div class="pens"><button data-penpick class="pick">✎ ${penName(S.pen)} ▾</button>${S.recent.filter(k => k !== S.pen).slice(0, 4).map(k => `<button data-pen="${k}">${penName(k)}</button>`).join('')}<button data-stab class="${S.stab ? 'on' : ''}">手ぶれ補正</button><button data-mirror class="${S.mirror ? 'on' : ''}">左右対称</button>${S.pen.startsWith('c:') ? '<button data-penedit>ペンを調整</button>' : ''}</div>`;
     h += `<div class="two"><label><span>太さ</span><input type="range" min="1" max="120" value="${S.psize[S.pen]}" data-o="psize"></label><label><span>こさ</span><input type="range" min="5" max="100" value="${b.dalpha}" data-o="dalpha"></label></div>`;
     h += dcols();
+  } else if (sub === 'ruler') {
+    h += `<div class="pens">${RSHAPES.map(([k, n]) => `<button data-rs="${k}" class="${S.rshape === k ? 'on' : ''}">${n}</button>`).join('')}<button data-penpick class="pick">✎ ${esc(penName(S.pen))} ▾</button></div>`;
+    h += `<div class="two"><label><span>太さ</span><input type="range" min="1" max="120" value="${S.psize[S.pen]}" data-o="psize"></label><label><span>こさ</span><input type="range" min="5" max="100" value="${b.dalpha}" data-o="dalpha"></label></div>` + dcols();
   } else if (sub === 'eraserD') h += `<label><span>太さ</span><input type="range" min="1" max="120" value="${S.psize.eraser}" data-o="psize"></label>`;
   else if (sub === 'pickobj' && !(S.pick && S.pick.mask)) h += '<div style="margin:2px 0 4px">取り出したいもの(人・物・動物など)をタップしてください</div>';
   else if (sub === 'pick') h += '<div style="margin:2px 0 4px">色をとりたいところをタップしてください</div>'; else if (sub === 'fill') h += `<label><span>すき間</span><input type="range" min="0" max="16" value="${b.gap}" data-o="gap"></label>` + dcols() + '<div style="margin:2px 0 4px">線でかこまれた内側をタップすると、そこだけぬります</div>';
@@ -394,7 +398,7 @@ const showOpts = () => {
 };
 $('#opts').addEventListener('input', ev => { const o = ev.target.dataset.o; if (o === 'psize') S.psize[penKind()] = +ev.target.value; else if (o) S.brush[o] = +ev.target.value; });
 $('#opts').addEventListener('change', ev => { if (ev.target.dataset.dcp !== undefined) { S.color = ev.target.value; showOpts(); } });
-$('#opts').addEventListener('click', ev => { const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.closest('[data-penpick]')) return penSheet(); const pn = ev.target.closest('[data-pen]'); if (pn) { choosePen(pn.dataset.pen); return; } if (ev.target.closest('[data-stab]')) { S.stab = !S.stab; showOpts(); toast(S.stab ? '手ぶれ補正: オン(線がなめらかに)' : '手ぶれ補正: オフ'); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
+$('#opts').addEventListener('click', ev => { const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.closest('[data-penpick]')) return penSheet(); const pn = ev.target.closest('[data-pen]'); if (pn) { choosePen(pn.dataset.pen); return; } if (ev.target.closest('[data-mirror]')) { S.mirror = !S.mirror; showOpts(); paint(); toast(S.mirror ? '左右対称: オン(まん中の線で反対側にも描きます)' : '左右対称: オフ'); return; } if (ev.target.closest('[data-penedit]')) return penEditor(customOf(S.pen)); const rs = ev.target.closest('[data-rs]'); if (rs) { S.rshape = rs.dataset.rs; showOpts(); return; } if (ev.target.closest('[data-stab]')) { S.stab = !S.stab; showOpts(); toast(S.stab ? '手ぶれ補正: オン(線がなめらかに)' : '手ぶれ補正: オフ'); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
 $('#tools').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b || !P) return; const m = b.dataset.m; if (m === 'add') return addPhotos(); setMode(m); };
 $('#sub').onclick = ev => {
   const b = ev.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s, L = selL();
@@ -472,6 +476,7 @@ stage.addEventListener('pointerdown', ev => {
     paint();
   } else if (BMODES.includes(S.mode)) {
     const L = S.mode === 'draw' ? ensureDraw() : selL(); if (!L || L.t !== 'img') return;
+    if (S.sub === 'ruler') { G = { kind: 'shape', p0: p, L, base: RT.get(L.id).src }; return; }
     if (S.sub === 'wand' || S.sub === 'fill' || S.sub === 'pick' || S.sub === 'pickobj') { G = { kind: 'tap', p }; return; }
     if (S.sub === 'clone' && (S.cloneSet || !S.clone)) { G = { kind: 'cloneSrc', p }; return; }
     if (BRUSHES.includes(S.sub)) startStroke(L, p);
@@ -487,6 +492,7 @@ stage.addEventListener('pointermove', ev => {
   else if (G.kind === 'xform' && ptrs.size === 2) { const L = selL(), t = two(); L.s = clamp(G.s * t.d / G.t.d, 0.01, 50); let r = G.r + t.a - G.t.a; if (Math.abs(r) < 0.04) r = 0; L.r = r; L.x = G.x + (t.m.x - G.t.m.x) / S.view.s; L.y = G.y + (t.m.y - G.t.m.y) / S.view.s; draw(); }
   else if (G.kind === 'view' && ptrs.size === 2) { const t = two(), k = clamp(G.v.s * t.d / G.t.d, 0.05, 40) / G.v.s; S.view.s = G.v.s * k; S.view.x = t.m.x - (G.t.m.x - G.v.x) * k; S.view.y = t.m.y - (G.t.m.y - G.v.y) * k; draw(); }
   else if (G.kind === 'stroke') { cursor = p; strokeTo(p); }
+  else if (G.kind === 'shape') rulerMove(G, p);
   else if (G.kind === 'cropMove') { const c = S.crop, q = G.c, dx = (p.x - G.p.x) / S.view.s, dy = (p.y - G.p.y) / S.view.s; c.x = clamp(q.x + dx, 0, P.w - q.w); c.y = clamp(q.y + dy, 0, P.h - q.h); draw(); }
 });
 const ptrUp = ev => {
@@ -497,6 +503,7 @@ const ptrUp = ev => {
   const p = pos(ev);
   if (G.kind === 'drag' && G.moved) commit();
   else if (G.kind === 'stroke') endStroke();
+  else if (G.kind === 'shape') rulerEnd(G);
   else if (G.kind === 'tap') { if (S.sub === 'pick') eyedrop(p); else if (S.sub === 'pickobj') pickTap(selL(), p); else (S.sub === 'fill' ? bucket : wand)(selL(), p); }
   else if (G.kind === 'cloneSrc') { const L = selL(), q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y); S.clone = { x: l.x, y: l.y }; S.cloneSet = false; showOpts(); hint('なぞると、ここの模様を写します'); paint(); }
   G = null; if (ev.pointerType === 'touch') { cursor = null; draw(); }
@@ -532,7 +539,7 @@ const startStroke = (L, p) => {
   if (sub === 'brush' && S.pen === 'neon') ST.core = mk(L.iw, L.ih);   // ネオンの白い芯は別の紙に
   ST.r = Math.max(0.5, curR() / (S.view.s * L.s)); ST.last = l; ST.off = sub === 'clone' && S.clone ? { x: S.clone.x - l.x, y: S.clone.y - l.y } : null;
   ST.orig = ST.before;   // コピー元(書いている途中の画像を写さないため)
-  if (DRAWS.includes(sub)) { ST.wf = null; ST.lw = null; ST.lastW = widthF(p, 0); }
+  if (DRAWS.includes(sub)) { ST.wf = null; ST.lw = null; ST.lastW = widthF(p, 0); if (S.mirror && S.mode === 'draw') ST.mx = toLocal(L, P.w / 2, P.h / 2).x; }
   G = { kind: 'stroke' }; dabAt(l.x, l.y); touch(L, !ST.onMask); draw();
 };
 const strokeTo = p => {
@@ -618,11 +625,12 @@ const composeDraw = () => {
     gx.globalCompositeOperation = 'destination-in'; gx.fillStyle = gx.createPattern(grainCanvas(TEX[kind]), 'repeat'); gx.fillRect(0, 0, c.width, c.height); src = g;
   }
   if (kind === 'water') src = blurCanvas(ST.tmp, Math.max(0.01, (ST.r * 0.5 - 1) / 40));   // にじみ
+  const dm = img => { x.drawImage(img, 0, 0); if (ST.mx != null) { x.save(); x.translate(ST.mx * 2, 0); x.scale(-1, 1); x.drawImage(img, 0, 0); x.restore(); } };   // 左右対称なら反転も
   x.globalAlpha = A * (PEN_ALPHA[kind] ?? 1); x.globalCompositeOperation = MULTI[kind] ? 'multiply' : 'source-over';
-  x.drawImage(src, 0, 0);
-  if (kind === 'water') { x.globalAlpha = A * 0.12; x.drawImage(ST.tmp, 0, 0); }
+  dm(src);
+  if (kind === 'water') { x.globalAlpha = A * 0.12; dm(ST.tmp); }
   x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
-  if (ST.core) x.drawImage(ST.core, 0, 0);
+  if (ST.core) dm(ST.core);
 };
 const DIRECT = { eraser: 1, smudge: 1 };   // 紙に直接はたらくもの
 const drawSeg = (l, w, final) => {
@@ -649,27 +657,30 @@ const drawSeg = (l, w, final) => {
   } else if (kind === 'smudge') {   // ぼかし指: 前の場所の色を引きのばす
     const R = Math.ceil(r), A = 0.55 * S.brush.dalpha / 100;
     walkQ(from, a, mid, Math.max(0.5, r * 0.15), (px, py) => { const sp = ST.sp || [px, py], pc = patch(ST.canvas, sp[0], sp[1], R); clipSoft(pc, r, 0.2); x.globalAlpha = A; x.drawImage(pc, px - R, py - R); ST.sp = [px, py]; });
-  } else {
+  } else if (kind.startsWith('c:')) customSeg(x, from, a, mid, r);   // じぶんのペン
+  else {
     x.lineCap = x.lineJoin = 'round'; x.lineWidth = r * 2;
     if (kind === 'eraser') { x.globalCompositeOperation = 'destination-out'; x.strokeStyle = '#000'; }
     else { x.strokeStyle = S.color; if (kind === 'neon') { x.shadowColor = S.color; x.shadowBlur = r * 3; x.lineWidth = r * 1.4; } }
     x.beginPath(); x.moveTo(from[0], from[1]); x.quadraticCurveTo(a.x, a.y, mid[0], mid[1]); x.stroke();
+    if (kind === 'eraser' && ST.mx != null) { x.translate(ST.mx * 2, 0); x.scale(-1, 1); x.stroke(); }
     if (kind === 'neon') { const c = ST.core.getContext('2d'); c.lineCap = c.lineJoin = 'round'; c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = r * 0.5; c.beginPath(); c.moveTo(from[0], from[1]); c.quadraticCurveTo(a.x, a.y, mid[0], mid[1]); c.stroke(); }
   }
   x.restore(); ST.mid = mid; ST.lastW = w;
-  if (!DIRECT[kind]) composeDraw();
+  if (!DIRECT[kind] && !ST.batch) composeDraw();
 };
 const drawDot = (cx0, cy0) => {
   const kind = penKind(), r = ST.r * (ST.lastW ?? 1);
-  if (kind === 'eraser') { const x = ST.canvas.getContext('2d'); x.save(); x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(cx0, cy0, r, 0, 7); x.fill(); x.restore(); return; }
+  if (kind === 'eraser') { const x = ST.canvas.getContext('2d'); x.save(); x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(cx0, cy0, r, 0, 7); if (ST.mx != null) x.arc(ST.mx * 2 - cx0, cy0, r, 0, 7); x.fill(); x.restore(); return; }
   if (kind === 'smudge') { ST.sp = [cx0, cy0]; return; }
   if (kind === 'sumi' || kind === 'oil') return;
   const x = ST.tmp.getContext('2d'); x.save(); x.fillStyle = S.color;
   if (kind === 'spray') sprayAt(x, cx0, cy0, r);
   else if (kind === 'air') airAt(x, cx0, cy0, r);
   else if (kind === 'sparkle') sparkAt(x, cx0, cy0, r);
+  else if (kind.startsWith('c:')) customSeg(x, [cx0, cy0], { x: cx0, y: cy0 }, [cx0, cy0], r, true);
   else { if (kind === 'neon') { x.shadowColor = S.color; x.shadowBlur = r * 3; } x.beginPath(); x.arc(cx0, cy0, kind === 'neon' ? r * 0.7 : r, 0, 7); x.fill(); if (kind === 'neon') { const c = ST.core.getContext('2d'); c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(cx0, cy0, r * 0.25, 0, 7); c.fill(); } }
-  x.restore(); ST.lw = r; composeDraw();
+  x.restore(); ST.lw = r; if (!ST.batch) composeDraw();
 };
 // ペンの見本(本物と同じしくみで、小さく描く)
 const PEN_GROUPS = [['スケッチ', ['pencil', 'mech', 'cpencil', 'charcoal', 'chalk']], ['インク', ['pen', 'gpen', 'maru', 'ball', 'magic', 'fude', 'sumi']], ['ペイント', ['water', 'oil', 'air', 'crayon', 'smudge']], ['とくべつ', ['marker', 'neon', 'spray', 'sparkle']]];
@@ -689,10 +700,10 @@ const penPreview = k => {
   const url = c.toDataURL(); ST = keep.ST; S.sub = keep.sub; S.pen = keep.pen; S.color = keep.color;
   return (penPrev[key] = url);
 };
-const penName = k => (PENS.find(p => p[0] === k) || [, k])[1];
+const penName = k => k.startsWith('c:') ? (customOf(k) || { name: 'じぶんのペン' }).name : (PENS.find(p => p[0] === k) || [, k])[1];
 const choosePen = k => { S.pen = k; S.recent = [k, ...S.recent.filter(x => x !== k)].slice(0, 5); showOpts(); };
-const penSheet = () => openSheet(`<div class="sh">ペンをえらぶ</div>${PEN_GROUPS.map(([g, ks]) => `<div class="lab">${g}</div><div class="pengrid">${ks.map(k => `<button class="penb ${k === S.pen ? 'on' : ''}" data-a="pen" data-v="${k}"><img src="${penPreview(k)}" alt=""><span>${penName(k)}</span></button>`).join('')}</div>`).join('')}`,
-  { pen: v => { closeSheet(); choosePen(v); toast(penName(v) + 'にしました'); } }, { light: true });
+const penSheet = () => openSheet(`<div class="sh">ペンをえらぶ</div>${[...PEN_GROUPS, ['じぶんのペン', S.customs.map(c => 'c:' + c.id)]].map(([g, ks]) => `<div class="lab">${g}</div><div class="pengrid">${ks.map(k => `<button class="penb ${k === S.pen ? 'on' : ''}" data-a="pen" data-v="${k}"><img src="${penPreview(k)}" alt=""><span>${esc(penName(k))}</span></button>`).join('')}${g === 'じぶんのペン' ? '<button class="penb newpen" data-a="newpen"><b>＋</b><span>ペンを作る</span></button>' : ''}</div>`).join('')}`,
+  { pen: v => { closeSheet(); choosePen(v); toast(penName(v) + 'にしました'); }, newpen: () => penEditor(null) }, { light: true });
 // スポイト: 画面の色をとる
 const eyedrop = p => {
   const d = cx.getImageData(Math.round(p.x * dpr), Math.round(p.y * dpr), 1, 1).data;

@@ -489,3 +489,119 @@ MORE_SUB.art = L => {
 
 $('#colBtn').onclick = collageStart;
 $('#idBtn').onclick = () => toast('証明写真はもうすぐ使えるようになります');
+
+/* ---------- 9. 定規(まっすぐな線・形) ---------- */
+const RSHAPES = [['line', '直線'], ['arrow', '矢印'], ['rect', '四角'], ['ellipse', '丸'], ['tri', '三角']];
+S.rshape = 'line'; S.mirror = false;
+// えらんだペンで、決まった点の列をなぞる(指で描いたのと同じ仕上がり)
+const simStroke = (L, paths) => {
+  const rt = RT.get(L.id), keep = S.sub; S.sub = 'brush';
+  for (const pts of paths) {
+    if (pts.length < 2) continue;
+    ST = { L, rt, before: rt.src, canvas: copyCanvas(rt.src), onMask: false, batch: true, tmp: mk(L.iw, L.ih), core: S.pen === 'neon' ? mk(L.iw, L.ih) : null };
+    ST.r = Math.max(0.5, S.psize[S.pen] / 2 / (S.view.s * L.s)); ST.orig = ST.before; ST.lw = null; ST.wf = null; ST.lastW = 1;
+    if (S.mirror) ST.mx = toLocal(L, P.w / 2, P.h / 2).x;
+    const step = Math.max(1, ST.r * 0.6), dense = [pts[0]];
+    for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step)); for (let j = 1; j <= n; j++) dense.push({ x: a.x + (b.x - a.x) * j / n, y: a.y + (b.y - a.y) * j / n }); }
+    ST.last = dense[0]; drawDot(dense[0].x, dense[0].y);
+    for (let i = 1; i < dense.length; i++) { drawSeg(dense[i], 1); ST.last = dense[i]; }
+    drawSeg(dense[dense.length - 1], 1, true);
+    if (!DIRECT[penKind()]) composeDraw();
+    rt.src = ST.canvas;
+  }
+  ST = null; S.sub = keep;
+};
+const rulerPaths = (a, b) => {
+  const k = S.rshape;
+  if (k === 'line' || k === 'arrow') {
+    let dx = b.x - a.x, dy = b.y - a.y; const len = Math.hypot(dx, dy), ang = Math.atan2(dy, dx), sn = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+    if (Math.abs(ang - sn) < 0.06) { dx = Math.cos(sn) * len; dy = Math.sin(sn) * len; }   // 15°ごとにぴったり
+    const e = { x: a.x + dx, y: a.y + dy }, out = [[a, e]];
+    if (k === 'arrow') { const h = Math.min(len * 0.35, Math.max(12, len * 0.18) * 1.4), an = Math.atan2(dy, dx); [0.5, -0.5].forEach(s => out.push([e, { x: e.x - Math.cos(an + s) * h, y: e.y - Math.sin(an + s) * h }])); }
+    return out;
+  }
+  const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+  if (k === 'rect') return [[{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }, { x: x0, y: y0 }, { x: x1, y: y0 }]];
+  if (k === 'tri') return [[{ x: (x0 + x1) / 2, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }, { x: (x0 + x1) / 2, y: y0 }, { x: x1, y: y1 }]];
+  const cx0 = (x0 + x1) / 2, cy0 = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2, n = 72, pts = [];
+  for (let i = 0; i <= n + 2; i++) { const t = i / n * Math.PI * 2; pts.push({ x: cx0 + Math.cos(t) * rx, y: cy0 + Math.sin(t) * ry }); }
+  return [pts];
+};
+const rulerLocal = (L, p) => { const q = toProj(p.x, p.y); return toLocal(L, q.x, q.y); };
+const rulerMove = (g, p) => {
+  if (Math.hypot(p.x - g.p0.x, p.y - g.p0.y) < 4) return;
+  g.p1 = p; const rt = RT.get(g.L.id); rt.src = g.base;
+  simStroke(g.L, rulerPaths(rulerLocal(g.L, g.p0), rulerLocal(g.L, p)));
+  touch(g.L, true); draw();
+};
+const rulerEnd = g => { if (!g.p1) return; const rt = RT.get(g.L.id); rt.srcSaved = false; touch(g.L, true); paint(); commit(); };
+
+/* ---------- 11. じぶんのペン ---------- */
+const CSHAPES = [['round', 'まる'], ['soft', 'ふんわり'], ['square', 'しかく'], ['star', 'ほし'], ['leaf', 'はっぱ'], ['dots', 'つぶつぶ'], ['line', '平筆']];
+const CGRAINS = [['none', 'なし'], ['pencil', 'えんぴつ'], ['crayon', 'クレヨン'], ['chalk', 'パステル']];
+const CANGLES = [['follow', '進む向き'], ['fixed', 'まっすぐ'], ['random', 'ばらばら']];
+const CDEF = { name: 'じぶんのペン', shape: 'round', spacing: 15, scatter: 0, taper: 40, alpha: 100, jitter: 0, sizeJ: 0, grain: 'none', angle: 'follow', pressure: true, size: 16 };
+try { S.customs = JSON.parse(localStorage.getItem('shashin-pens') || '[]'); } catch { S.customs = []; }
+const saveCustoms = () => { try { localStorage.setItem('shashin-pens', JSON.stringify(S.customs)); } catch {} };
+const customOf = k => S.customs.find(c => 'c:' + c.id === k);
+const regCustom = c => {   // ペンの決まりごとの表に、じぶんのペンを登録
+  const k = 'c:' + c.id;
+  PRESSURE[k] = c.pressure ? 1 : 0;
+  if (c.taper > 0) { SPEED[k] = [1.15, 34 - c.taper * 0.18, Math.max(0.12, 1 - c.taper / 100 * 0.85)]; END_W[k] = Math.max(0.08, 1 - c.taper / 100 * 0.9); } else { delete SPEED[k]; delete END_W[k]; }
+  if (c.grain !== 'none') TEX[k] = c.grain; else delete TEX[k];
+  if (S.psize[k] == null) S.psize[k] = c.size;
+  Object.keys(penPrev).forEach(p => { if (p.startsWith(k)) delete penPrev[p]; });
+  delete stampCache[k];
+};
+const stampCache = {};
+S.customs.forEach(regCustom);
+const stampOf = (c, col) => {   // 1つぶの形(色つき)
+  const key = 'c:' + c.id, cc = stampCache[key] || (stampCache[key] = {});
+  if (cc[col]) return cc[col];
+  const s = 64, t = mk(s, s), x = t.getContext('2d'); x.fillStyle = col; x.translate(s / 2, s / 2);
+  if (c.shape === 'soft') { const g = x.createRadialGradient(0, 0, 0, 0, 0, s / 2); g.addColorStop(0, rgba(col, 1)); g.addColorStop(1, rgba(col, 0)); x.fillStyle = g; x.fillRect(-s / 2, -s / 2, s, s); }
+  else if (c.shape === 'square') x.fillRect(-s * 0.4, -s * 0.4, s * 0.8, s * 0.8);
+  else if (c.shape === 'star') { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.2 : s * 0.48; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.fill(); }
+  else if (c.shape === 'leaf') { x.beginPath(); x.ellipse(0, 0, s * 0.48, s * 0.18, 0, 0, 7); x.fill(); }
+  else if (c.shape === 'line') x.fillRect(-s * 0.06, -s * 0.48, s * 0.12, s * 0.96);
+  else if (c.shape === 'dots') { let sd = 3; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 14; i++) { const a = rnd() * 6.283, r = rnd() * s * 0.4; x.beginPath(); x.arc(Math.cos(a) * r, Math.sin(a) * r, s * (0.03 + rnd() * 0.05), 0, 7); x.fill(); } }
+  else { x.beginPath(); x.arc(0, 0, s * 0.48, 0, 7); x.fill(); }
+  return (cc[col] = t);
+};
+const customSeg = (x, from, a, mid, r, dot) => {
+  const c = customOf(penKind()); if (!c) return;
+  const w0 = ST.lw ?? r, step = Math.max(0.4, r * 2 * c.spacing / 100), A = c.alpha / 100;
+  const cols = c.jitter ? [shade2(S.color, -c.jitter / 250), S.color, shade2(S.color, c.jitter / 250)].map(v => v.startsWith('rgb') ? '#' + v.match(/\d+/g).map(n => (+n).toString(16).padStart(2, '0')).join('') : v) : [S.color];
+  const put = (px, py, rr, ang) => {
+    const st = stampOf(c, cols[(Math.random() * cols.length) | 0]), sz = rr * 2 * (1 + (Math.random() - 0.5) * c.sizeJ / 50);
+    const sc = c.scatter / 100 * rr * 2, ox = (Math.random() - 0.5) * sc, oy = (Math.random() - 0.5) * sc;
+    x.save(); x.globalAlpha = A; x.translate(px + ox, py + oy); x.rotate(c.angle === 'fixed' ? 0 : c.angle === 'random' ? Math.random() * 6.283 : ang); x.drawImage(st, -sz / 2, -sz / 2, sz, sz); x.restore();
+  };
+  if (dot) { put(from[0], from[1], r, 0); return; }
+  walkQ(from, a, mid, step, (px, py, s, tx, ty) => put(px, py, Math.max(0.3, w0 + (r - w0) * s), Math.atan2(ty, tx)));
+  ST.lw = r;
+};
+const penEditor = c0 => {
+  closeSheet();
+  const editing = !!c0, c = { ...CDEF, ...(c0 || { id: uid(), name: 'じぶんのペン' + (S.customs.length + 1) }) }, k = 'c:' + c.id;
+  const tmpReg = () => { const i = S.customs.findIndex(x => x.id === c.id); if (i < 0) S.customs.push(c); else S.customs[i] = c; regCustom(c); };
+  tmpReg();
+  const html = () => `<div class="sh">${editing ? 'ペンを調整' : 'ペンを作る'}</div>
+    <div class="penprev"><img src="${penPreview(k)}" alt=""></div>
+    <input class="tin" data-i="name" value="${esc(c.name)}" maxlength="12">
+    <div class="lab">形</div><div class="hs">${chips('shape', CSHAPES, c.shape)}</div>
+    ${slider('spacing', '間かく', c.spacing, 2, 150)}${slider('scatter', 'ちらばり', c.scatter, 0, 200)}${slider('sizeJ', '大きさのゆれ', c.sizeJ, 0, 100)}
+    ${slider('taper', '入りぬき', c.taper, 0, 100)}${slider('alpha', 'こさ', c.alpha, 5, 100)}${slider('jitter', '色のゆれ', c.jitter, 0, 100)}
+    <div class="lab">向き</div><div class="hs">${chips('angle', CANGLES, c.angle)}</div>
+    <div class="lab">紙のざらざら</div><div class="hs">${chips('grain', CGRAINS, c.grain)}</div>
+    <div class="hs" style="margin-top:8px">${chips('pr', [['1', '筆圧で太さが変わる'], ['0', '筆圧なし']], c.pressure ? '1' : '0')}</div>
+    <button class="btn" data-a="save">${editing ? 'できた' : 'このペンを保存'}</button>${editing ? '<button class="btn sub" data-a="del">このペンを消す</button>' : ''}`;
+  let t; const up = (key, v, re = true) => { c[key] = v; regCustom(c); clearTimeout(t); t = setTimeout(() => { const im = sheetIn.querySelector('.penprev img'); if (im) im.src = penPreview(k); if (re) refill(html()); }, 80); };
+  const h = { name: v => { c.name = v.slice(0, 12) || 'じぶんのペン'; }, shape: v => up('shape', v), angle: v => up('angle', v), grain: v => up('grain', v), pr: v => up('pressure', v === '1'),
+    save: () => { tmpReg(); saveCustoms(); closeSheet(); choosePen(k); toast(`「${c.name}」を保存しました`); },
+    del: async () => { if (!await confirmAsk(`「${c.name}」を消しますか?`, '消す')) return; S.customs = S.customs.filter(x => x.id !== c.id); saveCustoms(); if (S.pen === k) S.pen = 'pen'; S.recent = S.recent.filter(x => x !== k); showOpts(); toast('消しました'); } };
+  ['spacing', 'scatter', 'sizeJ', 'taper', 'alpha', 'jitter'].forEach(key => { h[key] = v => up(key, +v, false); });
+  openSheet(html(), h, { light: true });
+  // 作りかけ: 保存ボタンを押すまでは一覧に残さない
+  if (!editing) { const orig = h.save; h.save = () => { c.saved = true; orig(); }; sheetClose = () => { if (!c.saved) { S.customs = S.customs.filter(x => x.id !== c.id); } }; }
+};
