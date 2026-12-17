@@ -29,7 +29,7 @@ const DB = {
 /* ---------- 道具 ---------- */
 const toastEl = $('#toast'); let toastT;
 const toast = m => { toastEl.textContent = m; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 2600); };
-const busy = (on, m) => { $('#busyMsg').textContent = m || 'しています…'; $('#busy').classList.toggle('on', !!on); };
+const busy = (on, m) => { $('#busyMsg').innerHTML = m || 'しています…'; $('#busy').classList.toggle('on', !!on); };
 const hintEl = $('#hint'); let hintT;
 const hint = m => { hintEl.textContent = m; hintEl.classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => hintEl.classList.remove('on'), 2400); };
 const pickFiles = (multi = true) => new Promise(ok => { const f = $('#file'); f.multiple = multi; f.value = ''; f.onchange = () => ok([...f.files]); f.click(); });
@@ -314,7 +314,7 @@ $('#edBack').onclick = async () => { busy(true, '保存しています…'); awa
 new ResizeObserver(() => { if (!P || !$('#editor').classList.contains('on')) return; const oh = SH, ow = SW; resize(); if (!ow) fit(); else { S.view.x += (SW - ow) / 2; S.view.y += (SH - oh) / 2; } paint(); }).observe(stage);
 
 /* ---------- モード ---------- */
-const CUT_SUBS = [['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
+const CUT_SUBS = [['person', '人だけ残す'], ['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
 const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
 const BRUSHES = ['erase', 'restore', 'heal', 'clone', 'blurb', 'mosaic', 'dodge', 'burn'];
 const needImg = () => {
@@ -374,6 +374,7 @@ $('#sub').onclick = ev => {
   if (S.mode === 'cut' || S.mode === 'fix') {
     const I = needImg(); if (!I) return;
     if (k === 'adjust') return adjustSheet(I); if (k === 'filter') return filterSheet(I);
+    if (k === 'person') return personCut(I);
     if (k === 'shape') return shapeSheet(I); if (k === 'feather') return featherSheet(I);
     if (k === 'invert') { const rt = RT.get(I.id), m = mk(I.iw, I.ih), x = m.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, I.iw, I.ih); if (rt.mask) { x.globalCompositeOperation = 'destination-out'; x.drawImage(rt.mask, 0, 0); } rt.mask = m; rt.maskSaved = false; touch(I); paint(); commit(); return toast('残すところと消すところを入れかえました'); }
     if (k === 'reset') { const rt = RT.get(I.id); if (!rt.mask) return; rt.mask = null; rt.maskSaved = false; touch(I); paint(); commit(); return toast('切り抜きを全部もどしました'); }
@@ -516,6 +517,73 @@ const endStroke = () => {
   touch(L, !ST.onMask); ST = null; paint(); commit();
 };
 const cancelStroke = () => { if (!ST) return; const { rt } = ST; if (ST.onMask) rt.mask = ST.before; else rt.src = ST.before; touch(ST.L, true); ST = null; G = null; paint(); };
+
+/* 人だけ残す(端末の中のAIで人を見つける。写真は外に送らない) */
+let segP = null;
+const getSeg = () => segP || (segP = (async () => {
+  const { FilesetResolver, ImageSegmenter } = await import('./mp/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+  return ImageSegmenter.createFromOptions(files, { baseOptions: { modelAssetPath: new URL('mp/selfie_multiclass_256x256.tflite', location.href).href, delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true });
+})().catch(e => { segP = null; throw e; }));
+// ガイデッドフィルタ: 写真の輪郭に合わせて、AIのあらいマスクをなめらかに合わせる
+const boxMean = (a, w, h, r) => {
+  const W1 = w + 1, S = new Float64Array(W1 * (h + 1)), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += a[y * w + x]; S[(y + 1) * W1 + x + 1] = S[y * W1 + x + 1] + row; } }
+  for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1); o[y * w + x] = (S[y1 * W1 + x1] - S[y0 * W1 + x1] - S[y1 * W1 + x0] + S[y0 * W1 + x0]) / ((y1 - y0) * (x1 - x0)); } }
+  return o;
+};
+const guided = (I, p, w, h, r, eps) => {
+  const n = w * h, Ip = new Float32Array(n), II = new Float32Array(n);
+  for (let i = 0; i < n; i++) { Ip[i] = I[i] * p[i]; II[i] = I[i] * I[i]; }
+  const mI = boxMean(I, w, h, r), mp = boxMean(p, w, h, r), mIp = boxMean(Ip, w, h, r), mII = boxMean(II, w, h, r), a = new Float32Array(n), b = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const v = mII[i] - mI[i] * mI[i]; a[i] = (mIp[i] - mI[i] * mp[i]) / (v + eps); b[i] = mp[i] - a[i] * mI[i]; }
+  const ma = boxMean(a, w, h, r), mb = boxMean(b, w, h, r), q = new Float32Array(n);
+  for (let i = 0; i < n; i++) q[i] = ma[i] * I[i] + mb[i];
+  return q;
+};
+const personCut = async L => {
+  const rt = RT.get(L.id);
+  busy(true, '人を探しています…<br>(はじめては少し時間がかかります)');
+  try {
+    const seg = await getSeg();
+    // AIに渡す画像(小さめ)
+    const k = Math.min(1, 1024 / Math.max(L.iw, L.ih)), small = mk(L.iw * k, L.ih * k); small.getContext('2d').drawImage(rt.src, 0, 0, small.width, small.height);
+    let prob = null, pw = 0, ph = 0;
+    seg.segment(small, res => { const m = res.confidenceMasks[0]; pw = m.width; ph = m.height; const bg = m.getAsFloat32Array(); prob = new Float32Array(bg.length); for (let i = 0; i < bg.length; i++) prob[i] = 1 - bg[i]; });
+    let found = 0; for (let i = 0; i < prob.length; i++) if (prob[i] > 0.5) found++;
+    if (found < prob.length * 0.015) { busy(false); return toast('人が見つかりませんでした。消しゴムや「色で消す」を使ってください'); }
+    // 作業サイズにそろえる
+    const wk = Math.min(1, 900 / Math.max(L.iw, L.ih)), w = Math.max(1, Math.round(L.iw * wk)), h = Math.max(1, Math.round(L.ih * wk));
+    const pc = mk(pw, ph), pd = new ImageData(pw, ph); for (let i = 0; i < prob.length; i++) pd.data[i * 4 + 3] = prob[i] * 255; pc.getContext('2d').putImageData(pd, 0, 0);
+    const pu = mk(w, h), pux = pu.getContext('2d'); pux.imageSmoothingQuality = 'high'; pux.drawImage(pc, 0, 0, w, h);
+    const g = mk(w, h), gx = g.getContext('2d'); gx.drawImage(rt.src, 0, 0, w, h);
+    const gd = gx.getImageData(0, 0, w, h).data, ud = pux.getImageData(0, 0, w, h).data, n = w * h, I = new Float32Array(n), p = new Float32Array(n);
+    for (let i = 0; i < n; i++) { I[i] = (0.3 * gd[i * 4] + 0.59 * gd[i * 4 + 1] + 0.11 * gd[i * 4 + 2]) / 255; p[i] = ud[i * 4 + 3] / 255; }
+    const q = guided(I, p, w, h, Math.max(2, Math.round(Math.max(w, h) / 120)), 1e-3);
+    // はなれた小さなかたまり(背景の消し残し)を取りのぞく
+    const lab = new Int32Array(n), sizes = [0]; let id = 0;
+    for (let i0 = 0; i0 < n; i0++) {
+      if (lab[i0] || q[i0] < 0.5) continue; id++; let c = 0; const st = [i0]; lab[i0] = id;
+      while (st.length) { const k2 = st.pop(); c++; const x2 = k2 % w, y2 = (k2 / w) | 0;
+        for (const j of [x2 > 0 ? k2 - 1 : -1, x2 < w - 1 ? k2 + 1 : -1, y2 > 0 ? k2 - w : -1, y2 < h - 1 ? k2 + w : -1]) if (j >= 0 && !lab[j] && q[j] >= 0.5) { lab[j] = id; st.push(j); } }
+      sizes.push(c);
+    }
+    const big = Math.max(...sizes), keep = sizes.map(c => c >= big * 0.08);
+    // 消すかたまりのまわりの、うすい部分もいっしょに消す
+    const kill = new Float32Array(n); for (let i = 0; i < n; i++) if (lab[i] && !keep[lab[i]]) kill[i] = 1;
+    const kb = boxMean(kill, w, h, Math.max(2, Math.round(Math.max(w, h) / 100)));
+    for (let i = 0; i < n; i++) if (kb[i] > 0) q[i] *= 1 - Math.min(1, kb[i] * 10);
+    const od = new ImageData(w, h);
+    for (let i = 0; i < n; i++) { let v = (q[i] - 0.3) / 0.4; v = v < 0 ? 0 : v > 1 ? 1 : v; v = v * v * (3 - 2 * v); od.data[i * 4] = od.data[i * 4 + 1] = od.data[i * 4 + 2] = 255; od.data[i * 4 + 3] = v * 255; }
+    const oc = mk(w, h); oc.getContext('2d').putImageData(od, 0, 0);
+    const nm = mk(L.iw, L.ih), x = nm.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(oc, 0, 0, L.iw, L.ih);
+    if (rt.mask) { x.globalCompositeOperation = 'destination-in'; x.drawImage(rt.mask, 0, 0); }
+    rt.mask = nm; rt.maskSaved = false; touch(L); paint(); commit();
+    busy(false); toast('人だけ残しました。はみ出しは消しゴム、足りないところは「もどす」で直せます');
+  } catch (e) {
+    console.error(e); busy(false); toast('うまく動きませんでした。電波のよいところでもう一度ためしてください');
+  }
+};
 
 /* 色で消す(つながった近い色を消す) */
 const wand = (L, p) => {
