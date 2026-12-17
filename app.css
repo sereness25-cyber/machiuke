@@ -160,3 +160,4 @@ textarea{min-height:70px;resize:none}
 .pens.tg span{flex:0 0 auto;align-self:center;font-size:12px;color:#c9c6d2;margin-right:2px}
 .pens.tg button.on{background:#7fa1ff;color:#fff}
 .light .pens.tg button:not(.on){background:#ecebf0;color:#1f1e24}
+.pens.tg.area{margin-top:2px}

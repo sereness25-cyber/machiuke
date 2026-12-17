@@ -48,7 +48,7 @@ const blurCanvas = (src, k) => {   // k: 0〜1 (大きいほど強い)
 const sheet = $('#sheet'), sheetIn = $('#sheetIn'), shade = $('#shade');
 let sheetH = {}, sheetClose = null;
 const openSheet = (html, handlers = {}, opt = {}) => {
-  if (opt.light && typeof S !== 'undefined' && ['cut', 'fix', 'beauty'].includes(S.mode)) html = tgRow('data-tgs') + html;   // 直す写真をえらぶ
+  if (opt.light && typeof S !== 'undefined' && ['cut', 'fix', 'beauty'].includes(S.mode)) html = tgRow('data-tgs') + (S.mode === 'fix' && AREA_SUBS.includes(S.lastSub) ? areaRow() : '') + html;   // 直す写真をえらぶ
   sheetIn.innerHTML = html; sheetH = handlers; sheetClose = opt.onClose || null;
   sheet.classList.toggle('light', !!opt.light); shade.classList.toggle('clear', !!opt.light);
   sheet.classList.add('on'); shade.classList.add('on');
@@ -57,6 +57,23 @@ const refill = html => { const y = sheetIn.scrollTop; sheetIn.innerHTML = html; 
 const closeSheet = () => { sheet.classList.remove('on'); shade.classList.remove('on'); sheetH = {}; const f = sheetClose; sheetClose = null; if (f) f(); };
 shade.onclick = closeSheet;
 const tgRow = attr => { if (typeof P === 'undefined' || !P) return ''; const imgs = [...P.layers].reverse().filter(l => l.t === 'img' && l.vis); return imgs.length > 1 ? `<div class="pens tg"><span>直すもの</span>${imgs.map(l => `<button ${attr}="${l.id}" class="${l.id === S.sel ? 'on' : ''}">${esc(l.draw ? (l.name || 'お絵かき') : (l.name || '写真'))}</button>`).join('')}</div>` : ''; };
+const AREA_SUBS = ['adjust', 'filter', 'hsl'];
+const areaRow = () => { const L = selL(); if (!L || L.t !== 'img') return ''; const k = (RT.get(L.id) || {}).area ? (L.areaKind || 'pick') : 'all';
+  return `<div class="pens tg area"><span>かける所</span>${[['all', '全体'], ['person', '人'], ['bg', '人以外'], ['pick', 'えらぶ']].map(([v, n]) => `<button data-area="${v}" class="${(v === 'bg' ? k === 'person' && L.areaInv : v === 'person' ? k === 'person' && !L.areaInv : v === k && !(v === 'pick' && L.areaInv)) ? 'on' : ''}">${n}</button>`).join('')}${k === 'pick' ? `<button data-area="inv" class="${L.areaInv ? 'on' : ''}">その他</button>` : ''}</div>`; };
+const setArea = (L, m, kind, inv = false) => { const rt = RT.get(L.id); rt.area = m; rt.areaSaved = false; L.areaKind = m ? kind : null; L.areaInv = inv; touch(L, true); paint(); commit(); };
+const reopenSub = k => { const sb = $('#sub').querySelector(`[data-s="${k}"]`); if (sb) setTimeout(() => sb.click(), 0); };
+sheetIn.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-area]'); if (!b) return;
+  const L = selL(), v = b.dataset.area, k = S.lastSub; if (!L) return;
+  if (v === 'all') { setArea(L, null); closeSheet(); toast('写真全体に修正をかけます'); return reopenSub(k); }
+  if (v === 'inv') { L.areaInv = !L.areaInv; touch(L, true); paint(); commit(); closeSheet(); return reopenSub(k); }
+  if (v === 'pick') { closeSheet(); S.areaFor = k; S.sub = 'areapick'; S.pick = null; showOpts(); paint(); return hint('修正したい人や物をタップしてください'); }
+  const pre = RT.get(L.id).area && L.areaKind === 'person' ? RT.get(L.id).area : null;
+  let m = pre;
+  if (!m) { busy(true, '人を探しています…<br>(はじめては少し時間がかかります)'); try { m = await personMask(L); } catch (e) { console.error(e); } busy(false); }
+  if (!m) return toast('人が見つかりませんでした。「えらぶ」でタップしてみてください');
+  setArea(L, m, 'person', v === 'bg'); closeSheet(); toast(v === 'bg' ? '人以外にだけ修正をかけます' : '人にだけ修正をかけます'); reopenSub(k);
+});
 const pickTarget = id => { S.sel = id; S.tgPicked = id; S.pick = null; const l = selL(); toast(`「${l.name || '写真'}」を直します`); };
 sheetIn.addEventListener('click', ev => { const t = ev.target.closest('[data-tgs]'); if (t) { const k = S.lastSub || S.sub; pickTarget(t.dataset.tgs); closeSheet(); paint(); const sb = $('#sub').querySelector(`[data-s="${k}"]`); if (sb) setTimeout(() => sb.click(), 0); return; } });
 sheetIn.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b && sheetH[b.dataset.a]) sheetH[b.dataset.a](b.dataset.v, b); });
@@ -137,25 +154,34 @@ const newImgLayer = (id, c, name) => {
 };
 const loadRT = async L => {
   if (L.t !== 'img' || RT.has(L.id)) return;
-  const bid = L.edit || L.img, b = bid ? await DB.get('blobs', bid) : null, m = L.mask ? await DB.get('blobs', L.mask) : null;
-  RT.set(L.id, { src: b ? await blobToCanvas(b.blob) : mk(L.iw, L.ih), mask: m ? await blobToCanvas(m.blob) : null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: true, maskSaved: true });
+  const bid = L.edit || L.img, b = bid ? await DB.get('blobs', bid) : null, m = L.mask ? await DB.get('blobs', L.mask) : null, ar = L.area ? await DB.get('blobs', L.area) : null;
+  RT.set(L.id, { src: b ? await blobToCanvas(b.blob) : mk(L.iw, L.ih), mask: m ? await blobToCanvas(m.blob) : null, area: ar ? await blobToCanvas(ar.blob) : null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: true, maskSaved: true, areaSaved: true });
+};
+// 調整を「かける所」(rt.area)だけにする
+const adjOf = (src, L) => {
+  const out = applyAdj(src, L.adj), rt = RT.get(L.id); if (!rt || !rt.area) return out;
+  const m = mk(src.width, src.height), mx = m.getContext('2d');
+  if (L.areaInv) { mx.fillStyle = '#fff'; mx.fillRect(0, 0, m.width, m.height); mx.globalCompositeOperation = 'destination-out'; }
+  mx.drawImage(rt.area, 0, 0, m.width, m.height);
+  const t = out.getContext('2d'); t.globalCompositeOperation = 'destination-in'; t.drawImage(m, 0, 0);
+  const r = copyCanvas(src); r.getContext('2d').drawImage(out, 0, 0); return r;
 };
 // できあがりのレイヤー画像: 調整 → マスク
 const finOf = (L, fast) => {
   const rt = RT.get(L.id); if (!rt) return null;
   if (rt.prev) {   // 盛りのお試し表示
-    const o = neutral(L.adj) ? copyCanvas(rt.prev) : applyAdj(rt.prev, L.adj);
+    const o = neutral(L.adj) ? copyCanvas(rt.prev) : adjOf(rt.prev, L);
     if (rt.mask) { const x = o.getContext('2d'); x.globalCompositeOperation = 'destination-in'; x.drawImage(rt.mask, 0, 0, o.width, o.height); }
     return o;
   }
   if (fast) {   // スライダーを動かしている間は小さい画像で
     const k = Math.min(1, 700 / Math.max(rt.src.width, rt.src.height)), sm = mk(rt.src.width * k, rt.src.height * k); sm.getContext('2d').drawImage(rt.src, 0, 0, sm.width, sm.height);
-    const o = neutral(L.adj) ? sm : applyAdj(sm, L.adj);
+    const o = neutral(L.adj) ? sm : adjOf(sm, L);
     if (rt.mask) { const x = o.getContext('2d'); x.globalCompositeOperation = 'destination-in'; x.drawImage(rt.mask, 0, 0, o.width, o.height); }
     return o;
   }
   if (rt.dirty || !rt.fin) {
-    if (rt.adjDirty || (!rt.out && !neutral(L.adj))) rt.out = neutral(L.adj) ? null : applyAdj(rt.src, L.adj);
+    if (rt.adjDirty || (!rt.out && !neutral(L.adj))) rt.out = neutral(L.adj) ? null : adjOf(rt.src, L);
     rt.adjDirty = false;
     const base = rt.out || rt.src;
     if (rt.mask) { const f = copyCanvas(base), x = f.getContext('2d'); x.globalCompositeOperation = 'destination-in'; x.drawImage(rt.mask, 0, 0); rt.fin = f; } else rt.fin = base;
@@ -212,7 +238,7 @@ const paint = () => {
   cx.save(); cx.fillStyle = checkerPat(); cx.fillRect(v.x, v.y, P.w * v.s, P.h * v.s); cx.restore();
   cx.save(); cx.translate(v.x, v.y); cx.scale(v.s, v.s); cx.beginPath(); cx.rect(0, 0, P.w, P.h); cx.clip();
   drawProject(cx, { fastId: S.preview ? S.sel : null });
-  if (S.pick && S.pick.tint && S.mode === 'cut') { const L = S.pick.L; cx.save(); cx.translate(L.x, L.y); cx.rotate(L.r || 0); cx.scale(L.s * (L.fx || 1), L.s * (L.fy || 1)); cx.drawImage(S.pick.tint, -L.iw / 2, -L.ih / 2); cx.fillStyle = '#fff'; cx.strokeStyle = '#3d6df2'; cx.lineWidth = 3 / (S.view.s * L.s); S.pick.pts.forEach(([px, py]) => { cx.beginPath(); cx.arc((px - 0.5) * L.iw, (py - 0.5) * L.ih, 7 / (S.view.s * L.s), 0, 7); cx.fill(); cx.stroke(); }); cx.restore(); }
+  if (S.pick && S.pick.tint && (S.mode === 'cut' || S.sub === 'areapick')) { const L = S.pick.L; cx.save(); cx.translate(L.x, L.y); cx.rotate(L.r || 0); cx.scale(L.s * (L.fx || 1), L.s * (L.fy || 1)); cx.drawImage(S.pick.tint, -L.iw / 2, -L.ih / 2); cx.fillStyle = '#fff'; cx.strokeStyle = '#3d6df2'; cx.lineWidth = 3 / (S.view.s * L.s); S.pick.pts.forEach(([px, py]) => { cx.beginPath(); cx.arc((px - 0.5) * L.iw, (py - 0.5) * L.ih, 7 / (S.view.s * L.s), 0, 7); cx.fill(); cx.stroke(); }); cx.restore(); }
   if (ST && ST.rm) { const L = ST.L; cx.save(); cx.globalAlpha = 0.5; cx.translate(L.x, L.y); cx.rotate(L.r || 0); cx.scale(L.s * (L.fx || 1), L.s * (L.fy || 1)); cx.drawImage(ST.canvas, -L.iw / 2, -L.ih / 2); cx.restore(); }
   if (S.mirror && S.mode === 'draw' && (DRAWS.includes(S.sub) || S.sub === 'ruler')) { cx.save(); cx.setLineDash([12 / v.s, 10 / v.s]); cx.strokeStyle = 'rgba(61,109,242,.6)'; cx.lineWidth = 2 / v.s; cx.beginPath(); cx.moveTo(P.w / 2, 0); cx.lineTo(P.w / 2, P.h); cx.stroke(); cx.restore(); }
   cx.restore();
@@ -248,7 +274,7 @@ const updateSel = () => {
 
 /* ---------- 元に戻す ---------- */
 // 画素は「書く前に複製して差しかえる」ので、古い canvas を覚えておくだけでよい
-const snapState = () => ({ json: JSON.stringify(P), px: new Map([...RT].map(([id, r]) => [id, { src: r.src, mask: r.mask }])) });
+const snapState = () => ({ json: JSON.stringify(P), px: new Map([...RT].map(([id, r]) => [id, { src: r.src, mask: r.mask, area: r.area || null }])) });
 const commit = () => {
   S.hist = S.hist.slice(0, S.hi + 1); S.hist.push(snapState());
   if (S.hist.length > 12) S.hist.shift();
@@ -256,7 +282,7 @@ const commit = () => {
 };
 const restore = h => {
   P = JSON.parse(h.json);
-  h.px.forEach((v, id) => { const r = RT.get(id); if (r) { if (r.src !== v.src) r.srcSaved = false; if (r.mask !== v.mask) r.maskSaved = false; r.src = v.src; r.mask = v.mask; } });
+  h.px.forEach((v, id) => { const r = RT.get(id); if (r) { if (r.src !== v.src) r.srcSaved = false; if (r.mask !== v.mask) r.maskSaved = false; if ((r.area || null) !== v.area) r.areaSaved = false; r.src = v.src; r.mask = v.mask; r.area = v.area; } });
   P.layers.forEach(L => touch(L, true)); if (!layerOf(S.sel)) S.sel = null;
   setMode(S.mode, true); paint(); saveSoon();
 };
@@ -275,6 +301,7 @@ const saveWork = async () => {
     const rt = RT.get(L.id); if (!rt) continue;
     if (!rt.srcSaved) { const id = uid(); rt.srcSaved = true; await DB.put('blobs', { id, blob: await toBlob(rt.src, L.png ? 'image/png' : 'image/jpeg', 0.95) }); L.edit = id; }
     if (!rt.maskSaved) { rt.maskSaved = true; if (rt.mask) { const id = uid(); await DB.put('blobs', { id, blob: await toBlob(rt.mask) }); L.mask = id; } else L.mask = null; }
+    if (rt.areaSaved === false) { rt.areaSaved = true; if (rt.area) { const id = uid(); await DB.put('blobs', { id, blob: await toBlob(rt.area) }); L.area = id; } else L.area = null; }
   }
   const k = 300 / Math.max(proj.w, proj.h), t = mk(proj.w * k, proj.h * k), tx = t.getContext('2d');
   tx.fillStyle = '#fff'; tx.fillRect(0, 0, t.width, t.height); tx.scale(k, k); drawProject(tx);
@@ -401,6 +428,7 @@ const showOpts = () => {
     if (['dodge', 'burn', 'blurb', 'heal', 'warp'].includes(sub)) h += `<label><span>強さ</span><input type="range" min="5" max="100" value="${b.str}" data-o="str"></label>`;
     if (sub === 'clone') h += `<label><span>コピー元</span><button id="cloneBtn" class="pill" style="height:30px">${S.cloneSet ? 'タップで場所を選ぶ…' : 'コピー元を選びなおす'}</button></label>`;
   } else if (sub === 'wand') h += `<label><span>近い色</span><input type="range" min="2" max="120" value="${b.tol}" data-o="tol"></label><div style="margin:2px 0 4px">消したい背景をタップしてください</div>`;
+  if (sub === 'areapick') h += `<div style="margin:2px 0 4px">修正したい人や物をタップ。ほかの部分もタップで足せます</div><div class="pens"><button class="on" data-areadone="1">できた</button><button data-areacancel="1">やめる</button></div>`;
   // 直す写真をえらぶ(写真が2枚以上のとき)
   if (['cut', 'fix', 'beauty'].includes(S.mode) && !(sub === 'pickobj' && S.pick && S.pick.mask)) {
     h = tgRow('data-tg') + h;
@@ -409,7 +437,7 @@ const showOpts = () => {
 };
 $('#opts').addEventListener('input', ev => { const o = ev.target.dataset.o; if (o === 'psize') S.psize[penKind()] = +ev.target.value; else if (o) S.brush[o] = +ev.target.value; });
 $('#opts').addEventListener('change', ev => { if (ev.target.dataset.dcp !== undefined) { S.color = ev.target.value; showOpts(); } });
-$('#opts').addEventListener('click', ev => { const tg = ev.target.closest('[data-tg]'); if (tg) { pickTarget(tg.dataset.tg); showOpts(); return paint(); } const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.closest('[data-penpick]')) return penSheet(); const pn = ev.target.closest('[data-pen]'); if (pn) { choosePen(pn.dataset.pen); return; } if (ev.target.closest('[data-mirror]')) { S.mirror = !S.mirror; showOpts(); paint(); toast(S.mirror ? '左右対称: オン(まん中の線で反対側にも描きます)' : '左右対称: オフ'); return; } if (ev.target.closest('[data-penedit]')) return penEditor(customOf(S.pen)); const rs = ev.target.closest('[data-rs]'); if (rs) { S.rshape = rs.dataset.rs; showOpts(); return; } if (ev.target.closest('[data-stab]')) { S.stab = !S.stab; showOpts(); toast(S.stab ? '手ぶれ補正: オン(線がなめらかに)' : '手ぶれ補正: オフ'); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
+$('#opts').addEventListener('click', ev => { const ad = ev.target.closest('[data-areadone],[data-areacancel]'); if (ad) { if (ad.dataset.areacancel) { const L = selL(); if (L && L.areaKind === 'pick') setArea(L, null); } S.pick = null; S.sub = 'heal'; showOpts(); paint(); return reopenSub(S.areaFor || 'adjust'); } const tg = ev.target.closest('[data-tg]'); if (tg) { pickTarget(tg.dataset.tg); showOpts(); return paint(); } const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.closest('[data-penpick]')) return penSheet(); const pn = ev.target.closest('[data-pen]'); if (pn) { choosePen(pn.dataset.pen); return; } if (ev.target.closest('[data-mirror]')) { S.mirror = !S.mirror; showOpts(); paint(); toast(S.mirror ? '左右対称: オン(まん中の線で反対側にも描きます)' : '左右対称: オフ'); return; } if (ev.target.closest('[data-penedit]')) return penEditor(customOf(S.pen)); const rs = ev.target.closest('[data-rs]'); if (rs) { S.rshape = rs.dataset.rs; showOpts(); return; } if (ev.target.closest('[data-stab]')) { S.stab = !S.stab; showOpts(); toast(S.stab ? '手ぶれ補正: オン(線がなめらかに)' : '手ぶれ補正: オフ'); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
 $('#tools').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b || !P) return; const m = b.dataset.m; if (m === 'add') return addPhotos(); setMode(m); };
 $('#sub').onclick = ev => {
   const b = ev.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s, L = selL();
@@ -418,7 +446,7 @@ $('#sub').onclick = ev => {
     if (k === 'fx') L.fx = -(L.fx || 1); else if (k === 'fy') L.fy = -(L.fy || 1); else if (k === 'straight') L.r = 0;
     else if (k === 'center') { L.x = P.w / 2; L.y = P.h / 2; }
     else if (k === 'fill') { const z = sizeOf(L); L.s = Math.max(P.w / z.w, P.h / z.h); L.r = 0; L.x = P.w / 2; L.y = P.h / 2; }
-    else if (k === 'dup') { const c = JSON.parse(JSON.stringify(L)); c.id = uid(); c.x += P.w * 0.04; c.y += P.h * 0.03; if (L.t === 'img') { const r = RT.get(L.id); RT.set(c.id, { src: r.src, mask: r.mask, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: false }); } P.layers.splice(P.layers.indexOf(L) + 1, 0, c); S.sel = c.id; }
+    else if (k === 'dup') { const c = JSON.parse(JSON.stringify(L)); c.id = uid(); c.x += P.w * 0.04; c.y += P.h * 0.03; if (L.t === 'img') { const r = RT.get(L.id); RT.set(c.id, { src: r.src, mask: r.mask, area: r.area, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: false }); } P.layers.splice(P.layers.indexOf(L) + 1, 0, c); S.sel = c.id; }
     else if (k === 'pixel') { if (L.t !== 'img') return toast('写真か絵をえらんでください'); return pixelSheet(L); }
     else if (k === 'sealSave') { if (L.t !== 'img') return toast('写真か絵をえらんでください'); return saveSeal(L); }
     else if (k === 'del') { P.layers = P.layers.filter(l => l !== L); S.sel = null; }
@@ -490,7 +518,7 @@ stage.addEventListener('pointerdown', ev => {
   } else if (BMODES.includes(S.mode)) {
     const L = S.mode === 'draw' ? ensureDraw() : selL(); if (!L || L.t !== 'img') return;
     if (S.sub === 'ruler') { G = { kind: 'shape', p0: p, L, base: RT.get(L.id).src }; return; }
-    if (S.sub === 'wand' || S.sub === 'fill' || S.sub === 'pick' || S.sub === 'pickobj') { G = { kind: 'tap', p }; return; }
+    if (S.sub === 'wand' || S.sub === 'fill' || S.sub === 'pick' || S.sub === 'pickobj' || S.sub === 'areapick') { G = { kind: 'tap', p }; return; }
     if (S.sub === 'clone' && (S.cloneSet || !S.clone)) { G = { kind: 'cloneSrc', p }; return; }
     if (BRUSHES.includes(S.sub)) startStroke(L, p);
   } else if (S.mode === 'crop') { G = { kind: 'cropMove', p, c: { ...S.crop } }; }
@@ -517,7 +545,7 @@ const ptrUp = ev => {
   if (G.kind === 'drag' && G.moved) commit();
   else if (G.kind === 'stroke') endStroke();
   else if (G.kind === 'shape') rulerEnd(G);
-  else if (G.kind === 'tap') { if (S.sub === 'pick') eyedrop(p); else if (S.sub === 'pickobj') pickTap(selL(), p); else (S.sub === 'fill' ? bucket : wand)(selL(), p); }
+  else if (G.kind === 'tap') { if (S.sub === 'pick') eyedrop(p); else if (S.sub === 'pickobj' || S.sub === 'areapick') pickTap(selL(), p); else (S.sub === 'fill' ? bucket : wand)(selL(), p); }
   else if (G.kind === 'cloneSrc') { const L = selL(), q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y); S.clone = { x: l.x, y: l.y }; S.cloneSet = false; showOpts(); hint('なぞると、ここの模様を写します'); paint(); }
   G = null; if (ev.pointerType === 'touch') { cursor = null; draw(); }
 };
@@ -848,6 +876,7 @@ const pickTap = async (L, p) => {
     K.pw = pw; K.ph = ph; K.pts.push([nx, ny]);
     K.mask = refineToMask(L, K.prob, pw, ph, K.pts);
     const t = copyCanvas(K.mask), tx = t.getContext('2d'); tx.globalCompositeOperation = 'source-in'; tx.fillStyle = 'rgba(61,109,242,.5)'; tx.fillRect(0, 0, t.width, t.height); K.tint = t;
+    if (S.sub === 'areapick') { setArea(L, K.mask, 'pick'); busy(false); showOpts(); return hint('青い所にだけ修正がかかります。足りなければほかの部分もタップ'); }
     busy(false); setMode('cut', true); paint(); hint('青いところを取り出します。足りなければほかの部分もタップ');
   } catch (e) { console.error(e); busy(false); toast('うまく動きませんでした。電波のよいところでもう一度ためしてください'); }
 };
@@ -856,7 +885,7 @@ const pickApply = extract => {
   if (rt.mask) { const x = nm.getContext('2d'); x.globalCompositeOperation = 'destination-in'; x.drawImage(rt.mask, 0, 0); }
   S.pick = null;
   if (extract) {   // 新しいレイヤーとして取り出す(元の写真はそのまま)
-    const c = JSON.parse(JSON.stringify(L)); c.id = uid(); c.name = 'とりだし'; c.mask = null;
+    const c = JSON.parse(JSON.stringify(L)); c.id = uid(); c.name = 'とりだし'; c.mask = null; c.area = null; c.areaKind = null; c.areaInv = false;
     RT.set(c.id, { src: rt.src, mask: nm, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: false });
     P.layers.splice(P.layers.indexOf(L) + 1, 0, c); S.sel = c.id; setMode('move', true); paint(); commit();
     toast('取り出しました。指で動かせます(元の写真は下に残っています)。「ドット絵」でドットにもできます');
