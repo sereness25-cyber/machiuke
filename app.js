@@ -1,5 +1,5 @@
 'use strict';
-/* しゃしん工房 — 写真を重ねる・切り抜く・直すアプリ */
+/* フォトアトリエ — 写真を重ねる・切り抜く・直すアプリ */
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -307,9 +307,9 @@ const SIZES = [['1:1', '正方形', 2000, 2000], ['4:5', '縦長 4:5', 1600, 200
 $('#newBlank').onclick = () => openSheet(`<div class="sh">キャンバスの形</div><div class="list">${SIZES.map((s, i) => `<button data-a="sz" data-v="${i}">${s[1]}<small>${s[2]} × ${s[3]}</small></button>`).join('')}</div>`, {
   sz: v => { const s = SIZES[+v]; closeSheet(); RT.clear(); P = { id: uid(), name: '', w: s[2], h: s[3], bg: '#ffffff', layers: [] }; startEditor(); hint('「写真」から写真を重ねましょう'); },
 });
-$('#hmMenu').onclick = () => actions('しゃしん工房', [
+$('#hmMenu').onclick = () => actions('フォトアトリエ', [
   { n: '使いかた', f: howTo },
-  { n: 'このアプリについて', f: () => openSheet('<div class="sh">しゃしん工房</div><p class="note">写真を重ねる(合成)、切り抜く、きれいに直すアプリです。作品はこの端末の中だけに保存され、インターネットには送りません。</p>') },
+  { n: 'このアプリについて', f: () => openSheet('<div class="sh">フォトアトリエ</div><p class="note">写真を重ねる(合成)、切り抜く、きれいに直すアプリです。作品はこの端末の中だけに保存され、インターネットには送りません。</p>') },
 ]);
 const howTo = () => openSheet(`<div class="sh">使いかた</div><p class="note" style="font-size:14px;color:var(--ink);line-height:1.8">
 <b>＋写真</b> 写真を重ねます(何枚でも)。<br><b>動かす</b> 指でずらす、2本指で大きさと向き。右下の丸でも変えられます。<br>

@@ -1,7 +1,7 @@
 {
-  "name": "しゃしん工房",
-  "short_name": "しゃしん工房",
-  "description": "写真を重ねる・切り抜く・きれいに直す",
+  "name": "フォトアトリエ",
+  "short_name": "フォトアトリエ",
+  "description": "写真を加工する・絵を描く・スタンプを作る",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
