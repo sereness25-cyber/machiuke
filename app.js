@@ -112,7 +112,7 @@ const applyAdj = (src, a) => {
 // 文字レイヤー: { id, t:'text', x, y, s, r, op, blend, vis, text, font, size, color, style, sub }
 let P = null;
 const RT = new Map();   // id -> { src, mask, out, fin, dirty, adjDirty, srcSaved, maskSaved }
-const S = { mode: 'move', sub: 'erase', sel: null, view: { s: 1, x: 0, y: 0 }, brush: { size: 60, hard: 50, str: 70, tol: 32 }, clone: null, cloneSet: false, crop: null, cropAR: 'free', hist: [], hi: -1, preview: false };
+const S = { mode: 'move', sub: 'erase', sel: null, view: { s: 1, x: 0, y: 0 }, brush: { size: 60, hard: 50, str: 70, tol: 32, dsize: 8 }, color: '#e8547f', clone: null, cloneSet: false, crop: null, cropAR: 'free', hist: [], hi: -1, preview: false };
 const layerOf = id => P && P.layers.find(l => l.id === id);
 const selL = () => layerOf(S.sel);
 
@@ -132,7 +132,7 @@ const newImgLayer = (id, c, name) => {
 };
 const loadRT = async L => {
   if (L.t !== 'img' || RT.has(L.id)) return;
-  const b = await DB.get('blobs', L.edit || L.img), m = L.mask ? await DB.get('blobs', L.mask) : null;
+  const bid = L.edit || L.img, b = bid ? await DB.get('blobs', bid) : null, m = L.mask ? await DB.get('blobs', L.mask) : null;
   RT.set(L.id, { src: b ? await blobToCanvas(b.blob) : mk(L.iw, L.ih), mask: m ? await blobToCanvas(m.blob) : null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: true, maskSaved: true });
 };
 // できあがりのレイヤー画像: 調整 → マスク
@@ -209,7 +209,7 @@ const paint = () => {
   cx.restore();
   cx.strokeStyle = 'rgba(255,255,255,.25)'; cx.lineWidth = 1; cx.strokeRect(v.x - 0.5, v.y - 0.5, P.w * v.s + 1, P.h * v.s + 1);
   if (S.mode === 'fix' && S.sub === 'clone' && S.clone && selL()) { const p = toScreen(selL(), S.clone.x, S.clone.y); cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.beginPath(); cx.arc(p.x, p.y, 10, 0, 7); cx.moveTo(p.x - 14, p.y); cx.lineTo(p.x + 14, p.y); cx.moveTo(p.x, p.y - 14); cx.lineTo(p.x, p.y + 14); cx.stroke(); }
-  if (cursor) { cx.strokeStyle = 'rgba(255,255,255,.9)'; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(cursor.x, cursor.y, S.brush.size / 2, 0, 7); cx.stroke(); cx.strokeStyle = 'rgba(0,0,0,.5)'; cx.beginPath(); cx.arc(cursor.x, cursor.y, S.brush.size / 2 + 1.5, 0, 7); cx.stroke(); }
+  if (cursor) { cx.strokeStyle = 'rgba(255,255,255,.9)'; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(cursor.x, cursor.y, curR(), 0, 7); cx.stroke(); cx.strokeStyle = 'rgba(0,0,0,.5)'; cx.beginPath(); cx.arc(cursor.x, cursor.y, curR() + 1.5, 0, 7); cx.stroke(); }
   updateSel(); updateCrop();
 };
 const draw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); };
@@ -239,7 +239,7 @@ const updateSel = () => {
 const snapState = () => ({ json: JSON.stringify(P), px: new Map([...RT].map(([id, r]) => [id, { src: r.src, mask: r.mask }])) });
 const commit = () => {
   S.hist = S.hist.slice(0, S.hi + 1); S.hist.push(snapState());
-  if (S.hist.length > 14) S.hist.shift();
+  if (S.hist.length > 12) S.hist.shift();
   S.hi = S.hist.length - 1; saveSoon();
 };
 const restore = h => {
@@ -261,7 +261,7 @@ const saveWork = async () => {
   const proj = P;
   for (const L of proj.layers) {
     const rt = RT.get(L.id); if (!rt) continue;
-    if (!rt.srcSaved) { const id = uid(); rt.srcSaved = true; await DB.put('blobs', { id, blob: await toBlob(rt.src, 'image/jpeg', 0.95) }); L.edit = id; }
+    if (!rt.srcSaved) { const id = uid(); rt.srcSaved = true; await DB.put('blobs', { id, blob: await toBlob(rt.src, L.png ? 'image/png' : 'image/jpeg', 0.95) }); L.edit = id; }
     if (!rt.maskSaved) { rt.maskSaved = true; if (rt.mask) { const id = uid(); await DB.put('blobs', { id, blob: await toBlob(rt.mask) }); L.mask = id; } else L.mask = null; }
   }
   const k = 300 / Math.max(proj.w, proj.h), t = mk(proj.w * k, proj.h * k), tx = t.getContext('2d');
@@ -322,8 +322,19 @@ new ResizeObserver(() => { if (!P || !$('#editor').classList.contains('on')) ret
 const CUT_SUBS = [['bgclear', '背景を透明に'], ['person', '人だけ残す'], ['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
 const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
 const BEAUTY_SUBS = [['auto', 'おまかせ盛り'], ['face', '顔を整える'], ['warp', 'ゆがみ'], ['heal', 'ニキビ消し'], ['dodge', '明るく']];
-const BRUSHES = ['erase', 'restore', 'heal', 'clone', 'blurb', 'mosaic', 'dodge', 'burn', 'warp'];
-const BMODES = ['cut', 'fix', 'beauty'];
+const DRAW_SUBS = [['pen', 'ペン'], ['marker', 'マーカー'], ['neon', 'ネオン'], ['spray', 'スプレー'], ['eraserD', '消しゴム'], ['fill', 'ぬりつぶし'], ['newDraw', '＋新しい紙'], ['clearD', '全部消す']];
+const DRAWS = ['pen', 'marker', 'neon', 'spray', 'eraserD'];
+const BRUSHES = ['erase', 'restore', 'heal', 'clone', 'blurb', 'mosaic', 'dodge', 'burn', 'warp', ...DRAWS];
+const BMODES = ['cut', 'fix', 'beauty', 'draw'];
+const curR = () => (DRAWS.includes(S.sub) ? S.brush.dsize : S.brush.size) / 2;
+// お絵かき用の透明な紙(レイヤー)
+const newDrawLayer = () => {
+  const k = Math.min(1, 1600 / Math.max(P.w, P.h)), w = Math.round(P.w * k), h = Math.round(P.h * k);
+  const L = { id: uid(), t: 'img', draw: true, png: true, name: 'お絵かき', x: P.w / 2, y: P.h / 2, s: 1 / k, r: 0, fx: 1, fy: 1, op: 1, blend: 'source-over', vis: true, iw: w, ih: h, img: null, edit: null, mask: null, adj: { ...ADJ0 } };
+  RT.set(L.id, { src: mk(w, h), mask: null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: true });
+  P.layers.push(L); S.sel = L.id; commit(); return L;
+};
+const ensureDraw = () => { let L = selL(); if (L && L.draw) return L; L = [...P.layers].reverse().find(l => l.draw && l.vis); if (L) { S.sel = L.id; return L; } return newDrawLayer(); };
 const needImg = () => {
   let L = selL();
   if (!L || L.t !== 'img') { L = [...P.layers].reverse().find(l => l.t === 'img' && l.vis); if (L) S.sel = L.id; }
@@ -338,12 +349,12 @@ const setMode = (m, quiet) => {
     sub.innerHTML = [['fx', '左右反転'], ['fy', '上下反転'], ['straight', 'まっすぐ'], ['center', '真ん中'], ['fill', 'いっぱいに'], ['dup', '複製'], ['del', '削除']].map(([k, n]) => `<button data-s="${k}">${n}</button>`).join('');
     if (!quiet) hint(P.layers.length ? '写真をタップして選び、指で動かします' : '「写真」から写真を入れましょう');
   } else if (BMODES.includes(m)) {
-    if (!needImg()) return setMode('move', true);
-    const list = m === 'cut' ? CUT_SUBS : m === 'fix' ? FIX_SUBS : BEAUTY_SUBS;
-    if (!list.some(([k]) => k === S.sub)) S.sub = m === 'cut' ? 'erase' : m === 'fix' ? 'heal' : 'warp';
+    if (m === 'draw') ensureDraw(); else if (!needImg()) return setMode('move', true);
+    const list = m === 'cut' ? CUT_SUBS : m === 'fix' ? FIX_SUBS : m === 'draw' ? DRAW_SUBS : BEAUTY_SUBS;
+    if (!list.some(([k]) => k === S.sub)) S.sub = m === 'cut' ? 'erase' : m === 'fix' ? 'heal' : m === 'draw' ? 'pen' : 'warp';
     sub.innerHTML = list.map(([k, n]) => `<button data-s="${k}" class="${k === S.sub ? 'on' : ''}">${n}</button>`).join('');
     showOpts();
-    if (!quiet) hint(m === 'cut' ? '指でなぞって消します。2本指で拡大' : m === 'fix' ? '直したいところを指でなぞります' : '「おまかせ盛り」か、ゆがみブラシでなぞる');
+    if (!quiet) hint(m === 'draw' ? '指で描きます。2本指で拡大・移動' : m === 'cut' ? '指でなぞって消します。2本指で拡大' : m === 'fix' ? '直したいところを指でなぞります' : '「おまかせ盛り」か、ゆがみブラシでなぞる');
   } else if (m === 'crop') {
     S.crop = { x: 0, y: 0, w: P.w, h: P.h }; S.cropAR = 'free';
     sub.innerHTML = [['free', '自由'], ['orig', '元の形'], ['1', '1:1'], ['0.8', '4:5'], ['0.75', '3:4'], ['0.5625', '9:16'], ['1.7778', '16:9'], ['rot', '90°回す'], ['ok', '決定'], ['cancel', 'やめる']].map(([k, n]) => `<button data-s="${k}" class="${k === 'free' ? 'on' : k === 'ok' ? 'go' : ''}">${n}</button>`).join('');
@@ -356,7 +367,12 @@ const setMode = (m, quiet) => {
 const showOpts = () => {
   const opts = $('#opts'), b = S.brush, sub = S.sub;
   let h = '';
-  if (BRUSHES.includes(sub)) {
+  const dcols = () => `<div class="dcols">${COLORS.map(c => `<button class="sw ${c === S.color ? 'on' : ''}" style="background:${c}" data-dc="${c}" aria-label="${c}"></button>`).join('')}<label class="sw pick" aria-label="ほかの色"><input type="color" value="${S.color}" data-dcp></label></div>`;
+  if (DRAWS.includes(sub)) {
+    h += `<label><span>太さ</span><input type="range" min="1" max="80" value="${b.dsize}" data-o="dsize"></label>`;
+    if (sub !== 'eraserD') h += dcols();
+  } else if (sub === 'fill') h += dcols() + '<div style="margin:2px 0 4px">線でかこまれたところをタップすると、色をぬります</div>';
+  else if (BRUSHES.includes(sub)) {
     h += `<label><span>太さ</span><input type="range" min="8" max="200" value="${b.size}" data-o="size"></label>`;
     h += `<label><span>かたさ</span><input type="range" min="0" max="100" value="${b.hard}" data-o="hard"></label>`;
     if (['dodge', 'burn', 'blurb', 'heal', 'warp'].includes(sub)) h += `<label><span>強さ</span><input type="range" min="5" max="100" value="${b.str}" data-o="str"></label>`;
@@ -365,7 +381,8 @@ const showOpts = () => {
   opts.innerHTML = h; opts.classList.toggle('on', !!h);
 };
 $('#opts').addEventListener('input', ev => { const o = ev.target.dataset.o; if (o) S.brush[o] = +ev.target.value; });
-$('#opts').addEventListener('click', ev => { if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
+$('#opts').addEventListener('change', ev => { if (ev.target.dataset.dcp !== undefined) { S.color = ev.target.value; showOpts(); } });
+$('#opts').addEventListener('click', ev => { const dc = ev.target.closest('[data-dc]'); if (dc) { S.color = dc.dataset.dc; showOpts(); return; } if (ev.target.id === 'cloneBtn') { S.cloneSet = true; showOpts(); hint('コピーしたい場所をタップ'); } });
 $('#tools').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b || !P) return; const m = b.dataset.m; if (m === 'add') return addPhotos(); if (m === 'text' && !P.layers.some(l => l.t === 'text')) { setMode('text', true); return textSheet(null); } setMode(m); };
 $('#sub').onclick = ev => {
   const b = ev.target.closest('[data-s]'); if (!b) return; const k = b.dataset.s, L = selL();
@@ -379,7 +396,9 @@ $('#sub').onclick = ev => {
     paint(); commit(); return;
   }
   if (BMODES.includes(S.mode)) {
-    const I = needImg(); if (!I) return;
+    if (k === 'newDraw') { newDrawLayer(); paint(); return toast('新しい紙を重ねました。前の絵はそのまま残ります'); }
+    const I = S.mode === 'draw' ? ensureDraw() : needImg(); if (!I) return;
+    if (k === 'clearD') { const rt = RT.get(I.id); rt.src = mk(I.iw, I.ih); rt.srcSaved = false; touch(I, true); paint(); commit(); return toast('この紙の絵を全部消しました'); }
     if (k === 'adjust') return adjustSheet(I); if (k === 'filter') return filterSheet(I);
     if (k === 'person') return personCut(I);
     if (k === 'bgclear') return bgClear(I);
@@ -433,8 +452,8 @@ stage.addEventListener('pointerdown', ev => {
     else { S.sel = null; G = { kind: 'pan', p, v: { ...S.view } }; }
     paint();
   } else if (BMODES.includes(S.mode)) {
-    const L = selL(); if (!L || L.t !== 'img') return;
-    if (S.sub === 'wand') { G = { kind: 'tap', p }; return; }
+    const L = S.mode === 'draw' ? ensureDraw() : selL(); if (!L || L.t !== 'img') return;
+    if (S.sub === 'wand' || S.sub === 'fill') { G = { kind: 'tap', p }; return; }
     if (S.sub === 'clone' && (S.cloneSet || !S.clone)) { G = { kind: 'cloneSrc', p }; return; }
     if (BRUSHES.includes(S.sub)) startStroke(L, p);
   } else if (S.mode === 'crop') { G = { kind: 'cropMove', p, c: { ...S.crop } }; }
@@ -459,7 +478,7 @@ const ptrUp = ev => {
   const p = pos(ev);
   if (G.kind === 'drag' && G.moved) commit();
   else if (G.kind === 'stroke') endStroke();
-  else if (G.kind === 'tap') wand(selL(), p);
+  else if (G.kind === 'tap') (S.sub === 'fill' ? bucket : wand)(selL(), p);
   else if (G.kind === 'cloneSrc') { const L = selL(), q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y); S.clone = { x: l.x, y: l.y }; S.cloneSet = false; showOpts(); hint('なぞると、ここの模様を写します'); paint(); }
   G = null; if (ev.pointerType === 'touch') { cursor = null; draw(); }
 };
@@ -489,12 +508,15 @@ const startStroke = (L, p) => {
   // 書く前に複製(元に戻すため)
   if (sub === 'erase' || sub === 'restore') { const m = mk(L.iw, L.ih), x = m.getContext('2d'); if (rt.mask) x.drawImage(rt.mask, 0, 0); else { x.fillStyle = '#fff'; x.fillRect(0, 0, L.iw, L.ih); } ST = { L, rt, before: rt.mask, canvas: m, onMask: true }; rt.mask = m; }
   else { ST = { L, rt, before: rt.src, canvas: copyCanvas(rt.src), onMask: false }; rt.src = ST.canvas; rt.adjDirty = true; }
-  ST.r = Math.max(1, S.brush.size / 2 / (S.view.s * L.s)); ST.last = l; ST.off = sub === 'clone' && S.clone ? { x: S.clone.x - l.x, y: S.clone.y - l.y } : null;
+  if (DRAWS.includes(sub) && sub !== 'eraserD') ST.tmp = mk(L.iw, L.ih);
+  if (sub === 'neon') ST.core = mk(L.iw, L.ih);   // ネオンの白い芯は別の紙に
+  ST.r = Math.max(0.5, curR() / (S.view.s * L.s)); ST.last = l; ST.off = sub === 'clone' && S.clone ? { x: S.clone.x - l.x, y: S.clone.y - l.y } : null;
   ST.orig = ST.before;   // コピー元(書いている途中の画像を写さないため)
   G = { kind: 'stroke' }; dabAt(l.x, l.y); touch(L, !ST.onMask); draw();
 };
 const strokeTo = p => {
   const L = ST.L, q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y), dx = l.x - ST.last.x, dy = l.y - ST.last.y, d = Math.hypot(dx, dy), step = Math.max(1, ST.r * 0.25);
+  if (DRAWS.includes(S.sub)) { if (d < Math.max(0.6, ST.r * 0.15)) return; drawSeg(l); ST.last = l; touch(L, true); draw(); return; }
   if (S.sub === 'warp') {   // ゆがみ: なぞった向きに押す
     const ws = Math.max(1, ST.r * 0.12); if (d < ws) return;
     const n2 = Math.ceil(d / ws), sx = dx / n2, sy = dy / n2;
@@ -509,7 +531,59 @@ const strokeTo = p => {
 };
 const patch = (src, x, y, R) => { const c = mk(R * 2, R * 2); c.getContext('2d').drawImage(src, x - R, y - R, R * 2, R * 2, 0, 0, R * 2, R * 2); return c; };
 const clipSoft = (c, r, hard) => { const x = c.getContext('2d'), R = c.width / 2; x.globalCompositeOperation = 'destination-in'; softDab(x, R, R, r, hard, 'rgba(0,0,0,1)'); return c; };
+// お絵かきの線
+const penStyle = (x, sub, r) => {
+  x.lineCap = x.lineJoin = 'round'; x.strokeStyle = x.fillStyle = S.color; x.lineWidth = r * 2;
+  if (sub === 'neon') { x.shadowColor = S.color; x.shadowBlur = r * 3; x.lineWidth = r * 1.4; }
+};
+const sprayAt = (x, cx0, cy0, r) => { const n = Math.ceil(6 + r * 0.8), d = Math.max(0.7, r / 18); x.fillStyle = S.color; for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, rr = r * Math.sqrt(Math.random()); x.fillRect(cx0 + Math.cos(a) * rr, cy0 + Math.sin(a) * rr, d, d); } };
+const composeDraw = () => {
+  const x = ST.canvas.getContext('2d'); x.clearRect(0, 0, ST.canvas.width, ST.canvas.height); x.drawImage(ST.before, 0, 0);
+  x.globalAlpha = S.sub === 'marker' ? 0.45 : 1; x.drawImage(ST.tmp, 0, 0); x.globalAlpha = 1; if (ST.core) x.drawImage(ST.core, 0, 0);
+};
+const drawSeg = l => {
+  const sub = S.sub, t = sub === 'eraserD' ? ST.canvas : ST.tmp, x = t.getContext('2d'), a = ST.last, r = ST.r, mid = [(a.x + l.x) / 2, (a.y + l.y) / 2], from = ST.mid || [a.x, a.y];
+  x.save();
+  if (sub === 'spray') { const n = Math.ceil(Math.hypot(l.x - a.x, l.y - a.y) / Math.max(1, r * 0.3)); for (let i = 1; i <= n; i++) sprayAt(x, a.x + (l.x - a.x) * i / n, a.y + (l.y - a.y) * i / n, r); }
+  else {
+    if (sub === 'eraserD') { x.globalCompositeOperation = 'destination-out'; x.lineCap = x.lineJoin = 'round'; x.lineWidth = r * 2; x.strokeStyle = '#000'; } else penStyle(x, sub, r);
+    x.beginPath(); x.moveTo(from[0], from[1]); x.quadraticCurveTo(a.x, a.y, mid[0], mid[1]); x.stroke();
+    if (sub === 'neon') { const c = ST.core.getContext('2d'); c.lineCap = c.lineJoin = 'round'; c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = r * 0.5; c.beginPath(); c.moveTo(from[0], from[1]); c.quadraticCurveTo(a.x, a.y, mid[0], mid[1]); c.stroke(); }
+  }
+  x.restore(); ST.mid = mid;
+  if (sub !== 'eraserD') composeDraw();
+};
+const drawDot = (cx0, cy0) => {
+  const sub = S.sub, r = ST.r;
+  if (sub === 'eraserD') { const x = ST.canvas.getContext('2d'); x.save(); x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(cx0, cy0, r, 0, 7); x.fill(); x.restore(); return; }
+  const x = ST.tmp.getContext('2d'); x.save();
+  if (sub === 'spray') sprayAt(x, cx0, cy0, r); else { penStyle(x, sub, r); x.beginPath(); x.arc(cx0, cy0, sub === 'neon' ? r * 0.7 : r, 0, 7); x.fill(); if (sub === 'neon') { const c = ST.core.getContext('2d'); c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(cx0, cy0, r * 0.25, 0, 7); c.fill(); } }
+  x.restore(); composeDraw();
+};
+// ぬりつぶし: タップしたところと同じ色(透明もふくむ)のつながった範囲をぬる
+const bucket = (L, p) => {
+  const rt = RT.get(L.id), q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y), sx = Math.floor(l.x), sy = Math.floor(l.y), W = L.iw, H = L.ih;
+  if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
+  const d = rt.src.getContext('2d').getImageData(0, 0, W, H).data, i0 = (sy * W + sx) * 4, c0 = [d[i0], d[i0 + 1], d[i0 + 2], d[i0 + 3]];
+  const seen = new Uint8Array(W * H), st = [sy * W + sx], out = new ImageData(W, H), o = out.data, tol = 60 * 60 * 4;
+  const hx = parseInt(S.color.slice(1), 16), cr = hx >> 16, cg = (hx >> 8) & 255, cb = hx & 255;
+  let n = 0;
+  while (st.length) {
+    const k = st.pop(); if (seen[k]) continue; seen[k] = 1; const i = k * 4;
+    const da = d[i + 3] - c0[3], dr = (d[i] - c0[0]) * Math.min(d[i + 3], c0[3]) / 255, dg = (d[i + 1] - c0[1]) * Math.min(d[i + 3], c0[3]) / 255, db = (d[i + 2] - c0[2]) * Math.min(d[i + 3], c0[3]) / 255;
+    if (dr * dr + dg * dg + db * db + da * da > tol) continue;
+    o[i] = cr; o[i + 1] = cg; o[i + 2] = cb; o[i + 3] = 255; n++;
+    const x = k % W, y = (k / W) | 0; if (x > 0) st.push(k - 1); if (x < W - 1) st.push(k + 1); if (y > 0) st.push(k - W); if (y < H - 1) st.push(k + W);
+  }
+  if (!n) return;
+  const reg = mk(W, H); reg.getContext('2d').putImageData(out, 0, 0);
+  const nc = mk(W, H), x = nc.getContext('2d');
+  for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) x.drawImage(reg, ox, oy);   // 線のきわのすき間をうめる
+  x.drawImage(rt.src, 0, 0);   // 線は上に
+  rt.src = nc; rt.srcSaved = false; touch(L, true); paint(); commit();
+};
 const dabAt = (x, y) => {
+  if (DRAWS.includes(S.sub)) return drawDot(x, y);
   const { canvas } = ST, r = ST.r, hard = S.brush.hard / 100, str = S.brush.str / 100, ctx = canvas.getContext('2d'), sub = S.sub;
   if (sub === 'erase') { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; softDab(ctx, x, y, r, hard, 'rgba(0,0,0,1)'); ctx.restore(); }
   else if (sub === 'restore') softDab(ctx, x, y, r, hard, 'rgba(255,255,255,1)');

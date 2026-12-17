@@ -49,6 +49,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .opts{display:none;padding:6px 14px 2px;background:#1f1e24;font-size:12px;color:#c9c6d2}
 .opts.on{display:block}
 .opts label{display:flex;align-items:center;gap:10px;margin:4px 0}
+.dcols{display:flex;gap:6px;overflow-x:auto;padding:4px 0 6px;scrollbar-width:none}
+.dcols .sw{width:28px;height:28px;border-color:#1f1e24}
+.dcols .sw.on{box-shadow:0 0 0 2px #fff}
 .opts label span{width:58px;flex:0 0 auto}
 .bar{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;background:#1f1e24;scrollbar-width:none}
 .bar::-webkit-scrollbar{display:none}
