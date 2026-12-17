@@ -293,7 +293,7 @@ $('#newPhoto').onclick = async () => {
   const fs = await pickFiles(true); if (!fs.length) return;
   busy(true, '写真を読みこみ中…'); RT.clear();
   const first = await importBlob(fs[0]); if (!first) { busy(false); return toast('写真を読みこめませんでした'); }
-  P = { id: uid(), name: '', w: first.c.width, h: first.c.height, bg: '#ffffff', layers: [] };
+  P = { id: uid(), name: '', w: first.c.width, h: first.c.height, bg: 'transparent', layers: [] };
   P.layers.push(newImgLayer(first.id, first.c, '写真1'));
   for (let i = 1; i < fs.length; i++) { const r = await importBlob(fs[i]); if (r) P.layers.push(newImgLayer(r.id, r.c, '写真' + (i + 1))); }
   busy(false); startEditor(); hint('「写真」で重ねる、「切り抜き」で消す、「修正」で直す');
@@ -319,7 +319,7 @@ $('#edBack').onclick = async () => { busy(true, '保存しています…'); awa
 new ResizeObserver(() => { if (!P || !$('#editor').classList.contains('on')) return; const oh = SH, ow = SW; resize(); if (!ow) fit(); else { S.view.x += (SW - ow) / 2; S.view.y += (SH - oh) / 2; } paint(); }).observe(stage);
 
 /* ---------- モード ---------- */
-const CUT_SUBS = [['person', '人だけ残す'], ['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
+const CUT_SUBS = [['bgclear', '背景を透明に'], ['person', '人だけ残す'], ['erase', '消しゴム'], ['restore', 'もどす'], ['wand', '色で消す'], ['shape', '形で切る'], ['feather', 'ふちをぼかす'], ['invert', '反転'], ['reset', '全部もどす']];
 const FIX_SUBS = [['adjust', '調整'], ['filter', 'フィルター'], ['heal', 'シミ消し'], ['clone', 'コピー'], ['blurb', 'ぼかし'], ['mosaic', 'モザイク'], ['dodge', '明るく'], ['burn', '暗く']];
 const BEAUTY_SUBS = [['auto', 'おまかせ盛り'], ['face', '顔を整える'], ['warp', 'ゆがみ'], ['heal', 'ニキビ消し'], ['dodge', '明るく']];
 const BRUSHES = ['erase', 'restore', 'heal', 'clone', 'blurb', 'mosaic', 'dodge', 'burn', 'warp'];
@@ -382,6 +382,7 @@ $('#sub').onclick = ev => {
     const I = needImg(); if (!I) return;
     if (k === 'adjust') return adjustSheet(I); if (k === 'filter') return filterSheet(I);
     if (k === 'person') return personCut(I);
+    if (k === 'bgclear') return bgClear(I);
     if (k === 'auto') return beautySheet(I, BEAUTY_AUTO); if (k === 'face') return beautySheet(I);
     if (k === 'shape') return shapeSheet(I); if (k === 'feather') return featherSheet(I);
     if (k === 'invert') { const rt = RT.get(I.id), m = mk(I.iw, I.ih), x = m.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, I.iw, I.ih); if (rt.mask) { x.globalCompositeOperation = 'destination-out'; x.drawImage(rt.mask, 0, 0); } rt.mask = m; rt.maskSaved = false; touch(I); paint(); commit(); return toast('残すところと消すところを入れかえました'); }
@@ -558,6 +559,14 @@ const guided = (I, p, w, h, r, eps) => {
   const ma = boxMean(a, w, h, r), mb = boxMean(b, w, h, r), q = new Float32Array(n);
   for (let i = 0; i < n; i++) q[i] = ma[i] * I[i] + mb[i];
   return q;
+};
+// 背景を透明に: 下の色をなくし、まだ切り抜いていなければ人を自動で切り抜く
+const bgClear = async L => {
+  P.bg = 'transparent'; outFmt = 'png';
+  if (RT.get(L.id).mask) { paint(); commit(); return toast('背景を透明にしました。保存はPNGになります'); }
+  await personCut(L);
+  if (RT.get(L.id).mask) toast('背景を透明にしました。保存はPNGになります。はみ出しは消しゴムで直せます');
+  else { paint(); commit(); }
 };
 const personCut = async L => {
   const rt = RT.get(L.id);
@@ -912,8 +921,9 @@ const bgSheet = () => openSheet(`<div class="sh">背景の色</div><div class="r
 let outFmt = 'jpeg';
 $('#edSave').onclick = () => {
   if (!P) return;
+  outFmt = P.bg === 'transparent' ? 'png' : 'jpeg';
   const html = () => `<div class="sh">保存</div><div class="hs">${chips('fmt', [['jpeg', 'JPEG(写真向き)'], ['png', 'PNG(透明もOK)']], outFmt)}</div>
-    <p class="note">大きさ: ${P.w} × ${P.h}${P.bg === 'transparent' && outFmt === 'jpeg' ? '<br>JPEGでは透明なところは白になります。' : ''}</p>
+    <p class="note">大きさ: ${P.w} × ${P.h}${P.bg === 'transparent' ? (outFmt === 'jpeg' ? '<br>JPEGでは透明なところは白になります。透明のまま保存するならPNGにしてください。' : '<br>背景は透明のまま保存されます。') : '<br>背景を透明にするには「切り抜き」→「背景を透明に」。'}</p>
     <button class="btn" data-a="go">写真に保存・共有</button><button class="btn sub" data-a="stk">LINEスタンプにする</button>`;
   openSheet(html(), {
     fmt: v => { outFmt = v; refill(html()); },

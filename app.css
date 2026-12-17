@@ -57,7 +57,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #sub button.on{background:#fff;color:#1f1e24;font-weight:700}
 #sub button.go{background:var(--accent)}
 .tools{padding-bottom:calc(var(--sa-b) + 8px);justify-content:space-around;border-top:1px solid #34333c}
-.tools button{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:#a9a6b3;padding:4px 2px;min-width:50px}
+.tools button{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;letter-spacing:-.03em;white-space:nowrap;color:#a9a6b3;padding:4px 0;min-width:0}
 .tools b{font-size:21px;color:#fff;height:26px;line-height:26px;font-weight:700}
 .tools button.on{color:#fff}
 .tools button.on b{color:#7fa1ff}
