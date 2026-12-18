@@ -202,6 +202,7 @@ const drawTextLayer = (ctx, L) => {
   const b = textBox(ctx, L), lh = L.size * 1.3; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
   if (L.style === 'label') { ctx.save(); ctx.fillStyle = L.sub; const px = L.size * 0.45, py = L.size * 0.25, w = b.w + px * 2, h = b.h + py * 2, r = Math.min(L.size * 0.4, h / 2); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, r); else ctx.rect(-w / 2, -h / 2, w, h); ctx.fill(); ctx.restore(); }
   if (BUBBLES[L.style]) drawBubble(ctx, L, b);
+  if (typeof TEDIT !== 'undefined' && TEDIT === L) return;   // 画面の上で直している間は、文字だけ描かない
   b.lines.forEach((l, i) => {
     const y = -b.h / 2 + lh * (i + 0.5);
     if (L.style === 'outline') { ctx.save(); ctx.strokeStyle = L.sub; ctx.lineWidth = L.size * 0.18; ctx.lineJoin = 'round'; ctx.strokeText(l, 0, y); ctx.restore(); }
@@ -403,7 +404,7 @@ const setMode = (m, quiet) => {
     sub.innerHTML = [['free', '自由'], ['orig', '元の形'], ['1', '1:1'], ['0.8', '4:5'], ['0.75', '3:4'], ['0.5625', '9:16'], ['1.7778', '16:9'], ['rot', '90°回す'], ['ok', '決定'], ['cancel', 'やめる']].map(([k, n]) => `<button data-s="${k}" class="${k === 'free' ? 'on' : k === 'ok' ? 'go' : ''}">${n}</button>`).join('');
     if (!quiet) hint('四すみを動かして形を決めます');
   } else if (m === 'text') {
-    sub.innerHTML = '<button data-s="newText" class="go">＋ 文字</button><button data-s="seal" class="go">＋ シール</button><button data-s="bubble" class="go">＋ 吹き出し</button><button data-s="game" class="go">＋ ゲーム画面</button><button data-s="editText">文字を直す</button><button data-s="del">削除</button>';
+    sub.innerHTML = '<button data-s="newText" class="go">＋ 文字</button><button data-s="seal" class="go">＋ シール</button><button data-s="bubble" class="go">＋ 吹き出し</button><button data-s="game" class="go">＋ ゲーム画面</button><button data-s="editText">かざり・色</button><button data-s="del">削除</button>';
     if (!quiet) hint('文字・シール・吹き出しを入れます');
   }
   paint();
@@ -481,7 +482,7 @@ $('#sub').onclick = ev => {
     const ar = k === 'free' ? 0 : k === 'orig' ? P.w / P.h : +k; if (ar) { let w = P.w, h = w / ar; if (h > P.h) { h = P.h; w = h * ar; } S.crop = { x: (P.w - w) / 2, y: (P.h - h) / 2, w, h }; }
     return paint();
   }
-  if (S.mode === 'text') { if (k === 'seal') return sealSheet(); if (k === 'bubble') return bubbleSheet(); if (k === 'game') return gameSheet(); if (k === 'newText') return textSheet(null); if (k === 'editText') { if (!L || L.t !== 'text') return toast('直したい文字をタップしてください'); return textSheet(L); } }
+  if (S.mode === 'text') { if (k === 'seal') return sealSheet(); if (k === 'bubble') return bubbleSheet(); if (k === 'game') return gameSheet(); if (k === 'newText') return newTextInline(); if (k === 'editText') { if (!L || L.t !== 'text') return toast('かざりを変えたい文字をタップしてください'); return textSheet(L); } }
 };
 
 /* ---------- 写真を足す ---------- */
@@ -511,7 +512,7 @@ stage.addEventListener('pointerdown', ev => {
   if (ptrs.size > 2) return;
   if (S.mode === 'move' || S.mode === 'text') {
     const L = hitLayer(p.x, p.y);
-    if (L) { S.sel = L.id; G = { kind: 'drag', p, x: L.x, y: L.y, moved: false }; }
+    if (L) { const was = S.sel === L.id; S.sel = L.id; G = { kind: 'drag', p, x: L.x, y: L.y, moved: false, was, L }; }
     else { S.sel = null; G = { kind: 'pan', p, v: { ...S.view } }; }
     paint();
   } else if (BMODES.includes(S.mode)) {
@@ -542,6 +543,7 @@ const ptrUp = ev => {
   if (ptrs.size) return;
   const p = pos(ev);
   if (G.kind === 'drag' && G.moved) commit();
+  else if (G.kind === 'drag' && !G.moved && tapEdit(G.L, p, G.was)) { G = null; return; }
   else if (G.kind === 'stroke') endStroke();
   else if (G.kind === 'shape') rulerEnd(G);
   else if (G.kind === 'tap') { if (S.sub === 'pick') eyedrop(p); else if (S.sub === 'pickobj' || S.sub === 'areapick') pickTap(selL(), p); else (S.sub === 'fill' ? bucket : wand)(selL(), p); }
@@ -1214,8 +1216,8 @@ const featherSheet = L => openSheet(`<div class="sh">ふちをぼかす</div><di
 const textSheet = (L0, preset) => {
   const editing = !!L0, L = L0 || { id: uid(), t: 'text', x: P.w / 2, y: P.h * 0.8, s: 1, r: 0, op: 1, blend: 'source-over', vis: true, text: '', font: 'Zen Maru Gothic', size: Math.round(Math.min(P.w, P.h) * 0.09), color: '#ffffff', style: 'shadow', sub: '#000000', ...(preset || {}) };
   let t;
-  const html = () => `<div class="sh">${editing ? '文字を直す' : '文字を入れる'}</div>
-    <textarea data-i="text" placeholder="ここに入力">${esc(L.text)}</textarea>
+  const html = () => `<div class="sh">${editing ? '文字のかざり・色' : '文字を入れる'}</div>
+    ${editing ? '<p class="note">文字は、写真の上の文字をタップすると、そのまま直せます。</p>' : '<textarea data-i="text" placeholder="ここに入力">' + esc(L.text) + '</textarea>'}
     <div class="lab">書体</div><div class="hs">${FONTS.map(([f, n]) => `<button class="chip fontchip ${L.font === f ? 'on' : ''}" data-a="font" data-v="${f}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
     <div class="lab">色</div><div class="row">${swatches('color', L.color)}</div>
     <div class="lab">かざり</div><div class="hs">${chips('style', [['plain', 'なし'], ['shadow', 'かげ'], ['outline', 'ふちどり'], ['label', 'ラベル'], ['bubble', '吹き出し'], ['think', 'もやもや'], ['shout', 'さけび'], ['box', '四角わく']], L.style)}</div>
@@ -1439,3 +1441,59 @@ $('#stkBook').onclick = stickerBook;
 /* ---------- はじまり ---------- */
 renderHome();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- 画面の上で、そのまま文字を打つ ---------- */
+let TEDIT = null;
+const stageXY = (x, y) => { const r = stage.getBoundingClientRect(); return { x: r.left + S.view.x + x * S.view.s, y: r.top + S.view.y + y * S.view.s }; };
+const editTextInline = (L, isNew) => {
+  TEDIT = L; paint();
+  const c = stageXY(L.x, L.y), px = L.size * L.s * S.view.s;
+  INED.open({
+    x: c.x, y: c.y, align: 'center', px, font: `"${L.font}", "Zen Maru Gothic", sans-serif`, weight: 700, color: L.color, rot: L.r,
+    stroke: L.style === 'outline' ? L.sub : null, shadow: L.style === 'shadow', multi: true, value: L.text, placeholder: 'ここに入力', maxW: innerWidth * 0.94,
+    onInput: v => { L.text = v; paint(); },
+    onDone: (v, cancel) => {
+      TEDIT = null; L.text = v;
+      if (!L.text.trim()) { P.layers = P.layers.filter(x => x !== L); if (S.sel === L.id) S.sel = null; paint(); if (!isNew) commit(); return; }
+      paint(); commit();
+      if (isNew) hint('指で動かし、2本指で大きさを変えます。もう一度タップすると直せます');
+    },
+  });
+};
+const newTextInline = preset => {
+  const L = { id: uid(), t: 'text', x: P.w / 2, y: P.h * 0.4, s: 1, r: 0, op: 1, blend: 'source-over', vis: true, text: '', font: 'Zen Maru Gothic', size: Math.round(Math.min(P.w, P.h) * 0.09), color: '#ffffff', style: 'shadow', sub: '#000000', ...(preset || {}) };
+  P.layers.push(L); S.sel = L.id; if (S.mode !== 'text') setMode('text', true);
+  fontsFor({ layers: [L] }).then(paint);
+  editTextInline(L, true);
+};
+// ゲーム画面の文字の場所
+const gameHits = L => { const hits = [], c = mk(L.iw, L.ih); GS.draw(c.getContext('2d'), L.iw, L.ih, L.game.k, 0, { ...L.game, still: true, hits }); return hits; };
+const regenGame = (L, photo) => {
+  const c = gameCanvas(L.game.k, L.game, photo);
+  RT.set(L.id, { src: c, mask: null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: true }); L.iw = c.width; L.ih = c.height; paint();
+};
+const editGameInline = (L, h) => {
+  const g = L.game, photo = GS.PHOTO[g.k] ? flatPhoto(L) : null, sc = L.s * S.view.s;
+  const a = toScreen(L, h.ax, h.y + h.h / 2), r = stage.getBoundingClientRect();
+  g.hide = h.key; regenGame(L, photo);
+  const isBig = h.big && /^[\x20-\x7e]*$/.test(h.value);
+  let raf = 0;
+  INED.open({
+    x: r.left + a.x, y: r.top + a.y, align: h.align, px: Math.max(12, h.px * sc), font: isBig ? '"Press Start 2P", monospace' : '"DotGothic16", monospace', color: h.col, bg: h.bg || 'rgba(0,0,0,.25)', rot: L.r,
+    stroke: h.bg ? null : '#17161b', multi: h.multi, value: h.value, maxW: Math.max(80, h.maxW * sc), minW: Math.min(h.w * sc, innerWidth * 0.9), selectAll: true,
+    onInput: v => { GS.setVal(g, h.key, v); cancelAnimationFrame(raf); raf = requestAnimationFrame(() => regenGame(L, photo)); },
+    onDone: (v, cancel) => { GS.setVal(g, h.key, cancel ? (h.key === 'name' || h.key === 'txt' || h.key === 'txt2' ? h.value : (g.ov && g.ov[h.key]) || '') : v); delete g.hide; regenGame(L, photo); commit(); },
+  });
+  hint('そのまま打てます。終わったら「完了」');
+};
+// タップで直す(直せたら true)
+const tapEdit = (L, p, was) => {
+  if (!L || INED.on) return false;
+  if (L.game && (S.mode === 'text' || was)) {
+    const q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y), h = GS.hitAt(gameHits(L), l.x, l.y);
+    if (h) { editGameInline(L, h); return true; }
+    return false;
+  }
+  if (L.t === 'text' && was) { editTextInline(L, false); return true; }
+  return false;
+};

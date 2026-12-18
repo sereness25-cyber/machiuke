@@ -432,7 +432,7 @@ const drawBubble = (x, L, b) => {
   }
   x.restore();
 };
-const bubbleSheet = () => textSheet(null, { style: 'bubble', color: '#2b2a33', sub: '#ffffff', tail: 'bl', text: '', size: Math.round(Math.min(P.w, P.h) * 0.06), y: P.h * 0.3 });
+const bubbleSheet = () => newTextInline({ style: 'bubble', color: '#2b2a33', sub: '#ffffff', tail: 'bl', text: '', size: Math.round(Math.min(P.w, P.h) * 0.06), y: P.h * 0.3 });
 
 /* ---------- 8. イラスト風 ---------- */
 const ARTS = [['rough', '漫画ラフ'], ['roughb', '水色ラフ'], ['manga', '漫画(トーン)'], ['anime', 'アニメ風'], ['water', '水彩画風'], ['pencil', 'えんぴつ画'], ['line', 'ぬりえ線画'], ['dot', 'ドット絵'], ['pop', 'ポップ'], ['orig', '元にもどす']];
@@ -866,13 +866,13 @@ const gameSheet = async (fresh = true) => {
     ${GS.GROUPS.map(([g, gn]) => `<div class="lab">${gn}</div><div class="stkgrid games">${GS.LIST.filter(x => x[2] === g).map(([k, n]) => `<button class="stk ${k === gameK ? 'on' : ''}" data-a="k" data-v="${k}"><canvas data-gk="${k}"></canvas><span>${esc(n)}</span></button>`).join('')}</div>`).join('')}
     ${fields}
     <button class="btn" data-a="ok">${L0 ? 'このゲーム画面を変える' : 'のせる'}</button>${L0 ? '<button class="btn sub" data-a="add">もう1つ のせる</button>' : ''}
-    <p class="note">写真の上に1まいの絵としてのせます。${GS.PHOTO[gameK] ? 'この画面は、いまの写真を使って作ります。' : ''}あとで直すときは、その絵をえらんでから、もう一度「ゲーム画面」を押してください。</p>`;
+    <p class="note">写真の上に1まいの絵としてのせます。${GS.PHOTO[gameK] ? 'この画面は、いまの写真を使って作ります。' : ''}のせたあと、画面の文字をタップすると、そのまま書きかえられます。種類を変えるときは、その絵をえらんでから もう一度「ゲーム画面」。</p>`;
   const read = () => { if ($('#gmN')) gameO.name = $('#gmN').value.trim(); if ($('#gmT')) gameO.txt = $('#gmT').value.trim(); if ($('#gmT2')) gameO.txt2 = $('#gmT2').value.trim(); };
   const opts = () => ({ name: gameO.name || undefined, txt: gameO.txt || undefined, txt2: gameO.txt2 || undefined });
   const put = async replace => {
     read(); closeSheet(); busy(true, '作っています…'); await sleep(30);
-    const c = gameCanvas(gameK, opts(), GS.PHOTO[gameK] ? flatPhoto(replace) : null); busy(false);
-    const g = { k: gameK, ...opts() };
+    const g = { k: gameK, ...opts(), ...(replace && replace.game.k === gameK && replace.game.ov ? { ov: replace.game.ov } : {}) };
+    const c = gameCanvas(gameK, g, GS.PHOTO[gameK] ? flatPhoto(replace) : null); busy(false);
     if (replace) {
       Object.assign(replace, { iw: c.width, ih: c.height, s: P.w / c.width, x: P.w / 2, y: P.h / 2, r: 0, game: g });
       RT.set(replace.id, { src: c, mask: null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: true }); S.sel = replace.id;
@@ -881,7 +881,7 @@ const gameSheet = async (fresh = true) => {
       RT.set(L.id, { src: c, mask: null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: true });
       P.layers.push(L); S.sel = L.id;
     }
-    paint(); commit(); toast('ゲーム画面をのせました。直すときは、その絵をえらんで もう一度「ゲーム画面」');
+    paint(); commit(); toast('ゲーム画面をのせました。文字をタップすると、そのまま書きかえられます');
   };
   openSheet(html, {
     k: v => { read(); gameK = v; gameSheet(false); },
