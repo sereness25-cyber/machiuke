@@ -107,8 +107,11 @@
     T(c, R, 'tm', String(timer).padStart(2, '0'), cx, y + bh / 2, u * 0.06, { big: true, maxW: gap * 1.7 });
   };
   const TINTS = ['', '#ff3b3b', '#3b7bff', '#3bd16a', '#ffd23a', '#b04bff', '#ff8a3b', '#38e0e0'];
-  const tile = (c, img, x, y, w, h, ti, zoom) => {
-    const t = mk(w, h), tx = t.getContext('2d'); cover(tx, img, 0, 0, t.width, t.height, 0.5, 0.35, zoom);
+  const custom = (o, i) => { const m = o.tiles && o.tiles[i]; return m && typeof m === 'object' && m.width ? m : null; };
+  const tile = (c, img, x, y, w, h, ti, zoom, own) => {
+    const t = mk(w, h), tx = t.getContext('2d');
+    if (own) { tx.fillStyle = '#111'; tx.fillRect(0, 0, t.width, t.height); cover(tx, own, 0, 0, t.width, t.height, 0.5, 0.3, 1); c.drawImage(t, Math.round(x), Math.round(y)); return; }
+    cover(tx, img, 0, 0, t.width, t.height, 0.5, 0.35, zoom);
     if (TINTS[ti]) { tx.globalCompositeOperation = 'color'; tx.globalAlpha = 0.75; tx.fillStyle = TINTS[ti]; tx.fillRect(0, 0, t.width, t.height); }
     c.drawImage(t, Math.round(x), Math.round(y));
   };
@@ -215,17 +218,17 @@
       const o = R.o, u = Math.min(W, H), port = W <= H * 1.15, g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0b1a4a'); g.addColorStop(1, '#2a0b3a'); c.fillStyle = g; c.fillRect(0, 0, W, H);
       const lb = Math.max(2, Math.round(u / 200)); c.fillStyle = 'rgba(255,255,255,.06)'; for (let y = 0; y < H; y += lb * 3) c.fillRect(0, y, W, lb);
       BIG(c, R, 'w0', 'PLAYER SELECT', W / 2, H * 0.055, u * 0.06, '#ffffff', W * 0.9);
-      const order = [0, 1, 2, 3, 7, 6, 5, 4], landed = o.still || t > 1.8, cur = landed ? 0 : order[Math.floor(t / 0.2) % 8];
+      const sel = Math.max(0, Math.min(7, o.sel | 0)), order = [0, 1, 2, 3, 7, 6, 5, 4], landed = o.still || t > 1.8, cur = landed ? sel : order[Math.floor(t / 0.2) % 8];
       const P0 = port ? { x: W * 0.1, y: H * 0.1, w: W * 0.8, h: H * 0.46 } : { x: W * 0.05, y: H * 0.15, w: W * 0.4, h: H * 0.74 };
       const A = port ? { x: W * 0.05, y: H * 0.62, w: W * 0.9, h: H * 0.3 } : { x: W * 0.5, y: H * 0.22, w: W * 0.46, h: H * 0.6 };
       const fb = Math.max(3, Math.round(u / 120)); c.fillStyle = '#ffd23a'; c.fillRect(P0.x - fb, P0.y - fb, P0.w + fb * 2, P0.h + fb * 2);
-      tile(c, o.photo, P0.x, P0.y, P0.w, P0.h, cur, 1);
+      tile(c, o.photo, P0.x, P0.y, P0.w, P0.h, cur, 1, custom(o, cur)); if (R.hits) R.hits.push({ key: 'portrait', portrait: true, tile: cur, x: P0.x, y: P0.y, w: P0.w, h: P0.h });
       if (landed && !o.still && t < 2.1 && Math.floor(t * 20) % 2) flash(c, W, H, 0.5);
-      const nb = u * 0.1; c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(P0.x, P0.y + P0.h - nb, P0.w, nb); T(c, R, 'name', 'YOU', P0.x + P0.w / 2, P0.y + P0.h - nb / 2, u * 0.075, { align: 'center', maxW: P0.w * 0.9, outline: true });
+      const nb = u * 0.1; c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(P0.x, P0.y + P0.h - nb, P0.w, nb); T(c, R, cur ? 'nm' + cur : 'name', cur ? 'PLAYER ' + (cur + 1) : 'YOU', P0.x + P0.w / 2, P0.y + P0.h - nb / 2, u * 0.075, { align: 'center', maxW: P0.w * 0.9, outline: true });
       const ts = Math.min(A.w / 4, A.h / 2) * 0.92, gx = A.x + (A.w - ts * 4 / 0.92) / 2, gy = A.y + (A.h - ts * 2 / 0.92) / 2;
       for (let i = 0; i < 8; i++) {
         const x = gx + (i % 4) * ts / 0.92 + ts * 0.04, y = gy + Math.floor(i / 4) * ts / 0.92 + ts * 0.04; c.fillStyle = '#000'; c.fillRect(x - lb * 2, y - lb * 2, ts + lb * 4, ts + lb * 4);
-        tile(c, o.photo, x, y, ts, ts, i, 1.6);
+        tile(c, o.photo, x, y, ts, ts, i, 1.6, custom(o, i)); if (R.hits) R.hits.push({ key: 'tile' + i, tile: i, x, y, w: ts, h: ts });
         if (i === cur && (!landed || o.still || Math.floor(t * 8) % 2 === 0)) { const cb = Math.max(3, Math.round(ts / 14)); c.strokeStyle = '#ff2a3a'; c.lineWidth = cb; c.strokeRect(x - cb / 2, y - cb / 2, ts + cb, ts + cb); big(c, '1P', x + ts / 2, y - cb * 2.2, ts * 0.22, '#ff2a3a', ts); }
       }
       if (landed && (o.still || t > 2.0)) BIG(c, R, 'w1', 'OK!', P0.x + P0.w / 2, P0.y + P0.h * 0.12, u * 0.08, '#ffd23a', P0.w);

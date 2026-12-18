@@ -324,7 +324,7 @@ $('#grid').onclick = async ev => {
 };
 const openProject = async d => {
   busy(true, 'ひらいています…'); RT.clear(); P = JSON.parse(JSON.stringify(d)); delete P.thumb; delete P.updated;
-  for (const L of P.layers) await loadRT(L);
+  for (const L of P.layers) { await loadRT(L); if (L.game) await loadTiles(L.game).catch(() => 0); }
   await fontsFor(P); busy(false); startEditor();
 };
 const startEditor = () => { show('editor'); S.sel = null; S.hist = []; S.hi = -1; S.clone = null; resize(); fit(); setMode('move', true); paint(); commit(); };
@@ -1467,7 +1467,10 @@ const newTextInline = preset => {
   editTextInline(L, true);
 };
 // ゲーム画面の文字の場所
-const gameHits = L => { const hits = [], c = mk(L.iw, L.ih); GS.draw(c.getContext('2d'), L.iw, L.ih, L.game.k, 0, { ...L.game, still: true, hits }); return hits; };
+const TILEC = new Map();   // セレクト画面の枠の絵 (blob id → canvas)
+const tileImgs = g => { const o = {}; for (const [i, id] of Object.entries((g && g.tiles) || {})) if (TILEC.get(id)) o[i] = TILEC.get(id); return o; };
+const loadTiles = async g => { for (const id of Object.values((g && g.tiles) || {})) if (!TILEC.has(id)) { const b = await DB.get('blobs', id); if (b) TILEC.set(id, await blobToCanvas(b.blob)); } };
+const gameHits = L => { const hits = [], c = mk(L.iw, L.ih); GS.draw(c.getContext('2d'), L.iw, L.ih, L.game.k, 0, { ...L.game, tiles: tileImgs(L.game), still: true, hits }); return hits; };
 const regenGame = (L, photo) => {
   const c = gameCanvas(L.game.k, L.game, photo);
   RT.set(L.id, { src: c, mask: null, out: null, fin: null, dirty: true, adjDirty: true, srcSaved: false, maskSaved: true }); L.iw = c.width; L.ih = c.height; paint();
@@ -1491,9 +1494,25 @@ const tapEdit = (L, p, was) => {
   if (!L || INED.on) return false;
   if (L.game && (S.mode === 'text' || was)) {
     const q = toProj(p.x, p.y), l = toLocal(L, q.x, q.y), h = GS.hitAt(gameHits(L), l.x, l.y);
+    if (h && h.tile != null) { tileTap(L, h); return true; }
     if (h) { editGameInline(L, h); return true; }
     return false;
   }
   if (L.t === 'text' && was) { editTextInline(L, false); return true; }
   return false;
+};
+// セレクト画面: 枠をタップ → カーソルが移動 / 同じ枠をもう一度 → 絵を変える
+const tileTap = (L, h) => {
+  const g = L.game, i = h.tile, photo = () => (GS.PHOTO[g.k] ? flatPhoto(L) : null);
+  if (!h.portrait && i !== (g.sel | 0)) { g.sel = i; regenGame(L, photo()); commit(); return hint('もう一度タップすると、この枠の絵を変えられます'); }
+  const pick = () => pickFiles(false).then(async fs => {
+    if (!fs.length) return; busy(true, '絵を入れています…'); const r = await importBlob(fs[0]); busy(false);
+    if (!r) return toast('写真を読みこめませんでした');
+    TILEC.set(r.id, r.c); g.tiles = { ...(g.tiles || {}), [i]: r.id }; g.sel = i; regenGame(L, photo()); commit(); hint('名前をタップすると、この枠の名前も変えられます');
+  });
+  if (!(g.tiles && g.tiles[i])) return pick();   // まだ絵がない枠は、すぐ写真えらび
+  actions(`${i + 1}番の枠`, [
+    { n: '絵を変える', sub: '端末の写真からえらぶ', f: pick },
+    { n: '元の写真にもどす', f: () => { const t = { ...g.tiles }; delete t[i]; g.tiles = t; regenGame(L, photo()); commit(); } },
+  ]);
 };

@@ -852,7 +852,7 @@ const flatPhoto = (skip, max = 1600) => {   // いまの絵を1まいに(のせ�
   if (P.bg !== 'transparent') { x.fillStyle = P.bg; x.fillRect(0, 0, P.w, P.h); }
   P.layers.forEach(L => { if (L !== skip && !L.game) drawLayer(x, L); }); return c;
 };
-const gameCanvas = (k, o, photo, max = 1600) => { const s = Math.min(1, max / Math.max(P.w, P.h)), c = mk(P.w * s, P.h * s); GS.draw(c.getContext('2d'), c.width, c.height, k, 0, { ...o, photo, still: true }); return c; };
+const gameCanvas = (k, o, photo, max = 1600) => { const s = Math.min(1, max / Math.max(P.w, P.h)), c = mk(P.w * s, P.h * s); GS.draw(c.getContext('2d'), c.width, c.height, k, 0, { ...o, tiles: tileImgs(o), photo, still: true }); return c; };
 const gameSheet = async (fresh = true) => {
   const L0 = selL() && selL().game ? selL() : null;
   if (L0 && fresh) { gameK = L0.game.k; Object.assign(gameO, { name: L0.game.name || '', txt: L0.game.txt || '', txt2: L0.game.txt2 || '' }); }
@@ -866,12 +866,12 @@ const gameSheet = async (fresh = true) => {
     ${GS.GROUPS.map(([g, gn]) => `<div class="lab">${gn}</div><div class="stkgrid games">${GS.LIST.filter(x => x[2] === g).map(([k, n]) => `<button class="stk ${k === gameK ? 'on' : ''}" data-a="k" data-v="${k}"><canvas data-gk="${k}"></canvas><span>${esc(n)}</span></button>`).join('')}</div>`).join('')}
     ${fields}
     <button class="btn" data-a="ok">${L0 ? 'このゲーム画面を変える' : 'のせる'}</button>${L0 ? '<button class="btn sub" data-a="add">もう1つ のせる</button>' : ''}
-    <p class="note">写真の上に1まいの絵としてのせます。${GS.PHOTO[gameK] ? 'この画面は、いまの写真を使って作ります。' : ''}のせたあと、画面の文字をタップすると、そのまま書きかえられます。種類を変えるときは、その絵をえらんでから もう一度「ゲーム画面」。</p>`;
+    <p class="note">写真の上に1まいの絵としてのせます。${GS.PHOTO[gameK] ? 'この画面は、いまの写真を使って作ります。' : ''}のせたあと、画面の文字をタップすると、そのまま書きかえられます。${gameK === 'fgselect' ? '小さい枠をタップするとカーソルが動き、もう一度タップすると その枠の絵を変えられます。' : ''}種類を変えるときは、その絵をえらんでから もう一度「ゲーム画面」。</p>`;
   const read = () => { if ($('#gmN')) gameO.name = $('#gmN').value.trim(); if ($('#gmT')) gameO.txt = $('#gmT').value.trim(); if ($('#gmT2')) gameO.txt2 = $('#gmT2').value.trim(); };
   const opts = () => ({ name: gameO.name || undefined, txt: gameO.txt || undefined, txt2: gameO.txt2 || undefined });
   const put = async replace => {
     read(); closeSheet(); busy(true, '作っています…'); await sleep(30);
-    const g = { k: gameK, ...opts(), ...(replace && replace.game.k === gameK && replace.game.ov ? { ov: replace.game.ov } : {}) };
+    const g = { k: gameK, ...opts(), ...(replace && replace.game.k === gameK ? { ov: replace.game.ov, tiles: replace.game.tiles, sel: replace.game.sel } : {}) };
     const c = gameCanvas(gameK, g, GS.PHOTO[gameK] ? flatPhoto(replace) : null); busy(false);
     if (replace) {
       Object.assign(replace, { iw: c.width, ih: c.height, s: P.w / c.width, x: P.w / 2, y: P.h / 2, r: 0, game: g });
