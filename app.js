@@ -403,7 +403,7 @@ const setMode = (m, quiet) => {
     sub.innerHTML = [['free', '自由'], ['orig', '元の形'], ['1', '1:1'], ['0.8', '4:5'], ['0.75', '3:4'], ['0.5625', '9:16'], ['1.7778', '16:9'], ['rot', '90°回す'], ['ok', '決定'], ['cancel', 'やめる']].map(([k, n]) => `<button data-s="${k}" class="${k === 'free' ? 'on' : k === 'ok' ? 'go' : ''}">${n}</button>`).join('');
     if (!quiet) hint('四すみを動かして形を決めます');
   } else if (m === 'text') {
-    sub.innerHTML = '<button data-s="newText" class="go">＋ 文字</button><button data-s="seal" class="go">＋ シール</button><button data-s="bubble" class="go">＋ 吹き出し</button><button data-s="editText">文字を直す</button><button data-s="del">削除</button>';
+    sub.innerHTML = '<button data-s="newText" class="go">＋ 文字</button><button data-s="seal" class="go">＋ シール</button><button data-s="bubble" class="go">＋ 吹き出し</button><button data-s="game" class="go">＋ ゲーム画面</button><button data-s="editText">文字を直す</button><button data-s="del">削除</button>';
     if (!quiet) hint('文字・シール・吹き出しを入れます');
   }
   paint();
@@ -481,7 +481,7 @@ $('#sub').onclick = ev => {
     const ar = k === 'free' ? 0 : k === 'orig' ? P.w / P.h : +k; if (ar) { let w = P.w, h = w / ar; if (h > P.h) { h = P.h; w = h * ar; } S.crop = { x: (P.w - w) / 2, y: (P.h - h) / 2, w, h }; }
     return paint();
   }
-  if (S.mode === 'text') { if (k === 'seal') return sealSheet(); if (k === 'bubble') return bubbleSheet(); if (k === 'newText') return textSheet(null); if (k === 'editText') { if (!L || L.t !== 'text') return toast('直したい文字をタップしてください'); return textSheet(L); } }
+  if (S.mode === 'text') { if (k === 'seal') return sealSheet(); if (k === 'bubble') return bubbleSheet(); if (k === 'game') return gameSheet(); if (k === 'newText') return textSheet(null); if (k === 'editText') { if (!L || L.t !== 'text') return toast('直したい文字をタップしてください'); return textSheet(L); } }
 };
 
 /* ---------- 写真を足す ---------- */

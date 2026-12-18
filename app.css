@@ -161,3 +161,6 @@ textarea{min-height:70px;resize:none}
 .pens.tg button.on{background:#7fa1ff;color:#fff}
 .light .pens.tg button:not(.on){background:#ecebf0;color:#1f1e24}
 .pens.tg.area{margin-top:2px}
+.games .stk{background:#fff;padding:4px}
+.games .stk.on{outline:3px solid var(--accent,#3d6df2);outline-offset:-1px}
+.games canvas{display:block;border-radius:6px;background:#222}
